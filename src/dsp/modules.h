@@ -216,6 +216,7 @@ inline GraphModule *make_module(int type, int max_block) {
 		case MOD_KEYBOARD: return nullptr;
 		case MOD_SEQUENCER: return nullptr;
 		case MOD_MIDI_TRANSPOSE: return nullptr;
+		case MOD_MIDI_ARP: return nullptr;
 		default: return nullptr;
 	}
 	m->init_ports(nin, nout, max_block);

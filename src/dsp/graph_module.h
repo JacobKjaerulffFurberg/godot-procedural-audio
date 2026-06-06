@@ -21,7 +21,8 @@ enum ModuleType {
 	MOD_SEQUENCER = 10, // out: MIDI
 	MOD_VOICES = 11,    // in: MIDI ; out: pitch, gate, vel (the voice boundary)
 	MOD_MIDI_TRANSPOSE = 12, // in: MIDI ; out: MIDI ; param[0] = semitones
-	MOD_TYPE_COUNT = 13
+	MOD_MIDI_ARP = 13,       // in: MIDI ; out: MIDI ; arpeggiates held notes
+	MOD_TYPE_COUNT = 14
 };
 
 // Global (post-mix) parameter ids. MUST stay in sync with patcher.gd.
@@ -50,7 +51,9 @@ inline int module_param_names(int type, const char *const *&names) {
 	static const char *vca[] = { "gain" };
 	static const char *mixer[] = { "a", "b", "c", "d" };
 	static const char *transpose[] = { "semitones" };
+	static const char *arp[] = { "bpm", "division", "mode", "octaves", "gate" };
 	switch (type) {
+		case MOD_MIDI_ARP: names = arp; return 5;
 		case MOD_OSC: names = osc; return 3;
 		case MOD_FILTER: names = filter; return 3;
 		case MOD_ADSR: names = adsr; return 6;

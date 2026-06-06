@@ -44,3 +44,11 @@ void SynthMixer::_bind_methods() {
 void SynthMidiTranspose::_bind_methods() {
 	SYNTH_BIND_INT(SynthMidiTranspose, semitones);
 }
+
+void SynthArpeggiator::_bind_methods() {
+	SYNTH_BIND_FLOAT(SynthArpeggiator, bpm);
+	SYNTH_BIND_INT(SynthArpeggiator, division);
+	SYNTH_BIND_INT(SynthArpeggiator, mode);
+	SYNTH_BIND_INT(SynthArpeggiator, octaves);
+	SYNTH_BIND_FLOAT(SynthArpeggiator, gate);
+}

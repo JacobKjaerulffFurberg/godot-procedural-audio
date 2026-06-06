@@ -43,6 +43,7 @@ public:
 	Ref<SynthVCA> add_vca(int id);
 	Ref<SynthMixer> add_mixer(int id);
 	Ref<SynthMidiTranspose> add_transpose(int id);
+	Ref<SynthArpeggiator> add_arpeggiator(int id);
 	Ref<SynthModule> add_keyboard(int id);
 	Ref<SynthSequencer> add_sequencer(int id);
 	Ref<SynthModule> add_voices(int id);

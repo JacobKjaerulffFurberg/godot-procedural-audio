@@ -1,6 +1,7 @@
 #ifndef SYNTH_PLAYBACK_H
 #define SYNTH_PLAYBACK_H
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
@@ -83,6 +84,59 @@ private:
 		}
 	};
 
+	// One arpeggiator per MOD_MIDI_ARP node (keyed by id). Holds the set of keys
+	// currently held (from the keyboard) and clocks through them. Its tunable
+	// params (bpm/division/mode/octaves/gate) live in the patch spec, read live.
+	struct Arpeggiator {
+		bool routed = false;
+		int transpose = 0;        // semitones from arp output -> Voices
+		std::vector<int> held;    // sorted, unique held notes
+
+		int step = -1;
+		double to_step = 0.0;
+		double to_off = 1e18;
+		int active = -1;          // currently sounding note
+		uint32_t rng = 0x2545F491u;
+
+		void add_held(int n) {
+			auto it = std::lower_bound(held.begin(), held.end(), n);
+			if (it == held.end() || *it != n) {
+				held.insert(it, n);
+			}
+		}
+		void remove_held(int n) {
+			auto it = std::lower_bound(held.begin(), held.end(), n);
+			if (it != held.end() && *it == n) {
+				held.erase(it);
+			}
+		}
+		// MIDI note for the current step given mode (0 up,1 down,2 updown,3 random)
+		// and octave range. Returns -1 if nothing is held.
+		int note_for(int s, int mode, int octaves) {
+			const int base = static_cast<int>(held.size());
+			if (base == 0) {
+				return -1;
+			}
+			const int oct = octaves < 1 ? 1 : octaves;
+			const int size = base * oct;
+			int idx;
+			switch (mode) {
+				case 1: idx = size - 1 - (((s % size) + size) % size); break;
+				case 2: {
+					const int period = size <= 1 ? 1 : (2 * size - 2);
+					const int pos = ((s % period) + period) % period;
+					idx = pos < size ? pos : (2 * size - 2 - pos);
+				} break;
+				case 3:
+					rng = rng * 1664525u + 1013904223u;
+					idx = static_cast<int>((rng >> 8) % static_cast<uint32_t>(size));
+					break;
+				default: idx = ((s % size) + size) % size; break;
+			}
+			return held[idx % base] + 12 * (idx / base);
+		}
+	};
+
 	void drain_commands();
 	void note_on(int midi, float velocity);
 	void note_off(int midi);
@@ -90,6 +144,7 @@ private:
 	void relink_all();
 	void recompute_routing(); // scans patch: is Keyboard/Sequencer patched to Voices?
 	bool trace_to_voices(uint32_t start_id, int &transpose); // follow MIDI chain to Voices
+	bool trace_keyboard(uint32_t start_id, int &transpose, int &arp_id); // detect an arp on the path
 
 	static const int NUM_VOICES = 16;
 	static const int MAX_BLOCK = 1024;
@@ -100,6 +155,7 @@ private:
 	std::vector<synth::VoiceGraph *> graphs;
 	std::vector<Slot> slots;
 	std::unordered_map<uint32_t, Sequencer> seqs; // keyed by MOD_SEQUENCER module id
+	std::unordered_map<uint32_t, Arpeggiator> arps; // keyed by MOD_MIDI_ARP module id
 	bool seq_playing = false;
 
 	float globals[synth::G_COUNT];
@@ -115,6 +171,7 @@ private:
 	bool master_enabled = true; // per-synth master gate (the "armed" toggle)
 	bool kbd_routed = false;    // a Keyboard module is patched into a Voices module
 	int kbd_transpose = 0;      // semitone offset along Keyboard's MIDI path
+	int kbd_arp_id = -1;        // arp intercepting the keyboard, or -1 for direct
 
 	uint64_t counter = 1;
 	double sample_rate = 48000.0;

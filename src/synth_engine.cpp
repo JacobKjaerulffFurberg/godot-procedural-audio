@@ -28,6 +28,7 @@ void SynthEngine::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_vca", "id"), &SynthEngine::add_vca);
 	ClassDB::bind_method(D_METHOD("add_mixer", "id"), &SynthEngine::add_mixer);
 	ClassDB::bind_method(D_METHOD("add_transpose", "id"), &SynthEngine::add_transpose);
+	ClassDB::bind_method(D_METHOD("add_arpeggiator", "id"), &SynthEngine::add_arpeggiator);
 	ClassDB::bind_method(D_METHOD("add_keyboard", "id"), &SynthEngine::add_keyboard);
 	ClassDB::bind_method(D_METHOD("add_sequencer", "id"), &SynthEngine::add_sequencer);
 	ClassDB::bind_method(D_METHOD("add_voices", "id"), &SynthEngine::add_voices);
@@ -89,6 +90,7 @@ Ref<SynthModule> SynthEngine::make_handle(int id, int type) {
 		case synth::MOD_VCA: return make_typed<SynthVCA>(state, id, type);
 		case synth::MOD_MIXER: return make_typed<SynthMixer>(state, id, type);
 		case synth::MOD_MIDI_TRANSPOSE: return make_typed<SynthMidiTranspose>(state, id, type);
+		case synth::MOD_MIDI_ARP: return make_typed<SynthArpeggiator>(state, id, type);
 		case synth::MOD_SEQUENCER: return make_typed<SynthSequencer>(state, id, type);
 		default: return make_typed<SynthModule>(state, id, type);
 	}
@@ -114,6 +116,7 @@ SYNTH_FACTORY(add_lfo, SynthLFO, synth::MOD_LFO)
 SYNTH_FACTORY(add_vca, SynthVCA, synth::MOD_VCA)
 SYNTH_FACTORY(add_mixer, SynthMixer, synth::MOD_MIXER)
 SYNTH_FACTORY(add_transpose, SynthMidiTranspose, synth::MOD_MIDI_TRANSPOSE)
+SYNTH_FACTORY(add_arpeggiator, SynthArpeggiator, synth::MOD_MIDI_ARP)
 SYNTH_FACTORY(add_keyboard, SynthModule, synth::MOD_KEYBOARD)
 SYNTH_FACTORY(add_sequencer, SynthSequencer, synth::MOD_SEQUENCER)
 SYNTH_FACTORY(add_voices, SynthModule, synth::MOD_VOICES)

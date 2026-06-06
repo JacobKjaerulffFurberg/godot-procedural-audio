@@ -11,7 +11,7 @@ signal sequencer_step(synth_name, seq_id, step, note)
 # patch to data and rebuilds the new one.
 #
 # Module types — MUST match ModuleType in src/dsp/graph_module.h
-enum { T_NOTE, T_OSC, T_NOISE, T_FILTER, T_ADSR, T_LFO, T_VCA, T_MIXER, T_OUTPUT, T_KEYBOARD, T_SEQUENCER, T_VOICES, T_MIDI_TRANSPOSE }
+enum { T_NOTE, T_OSC, T_NOISE, T_FILTER, T_ADSR, T_LFO, T_VCA, T_MIXER, T_OUTPUT, T_KEYBOARD, T_SEQUENCER, T_VOICES, T_MIDI_TRANSPOSE, T_MIDI_ARP }
 
 # Global ids — MUST match GlobalId in src/dsp/graph_module.h
 const G_MASTER_GAIN := 0
@@ -55,6 +55,12 @@ var CATALOG := {
 	T_VOICES: {"name": "Voices", "ins": ["midi"], "in_t": [2],     "outs": ["pitch", "gate", "vel"], "out_t": [1, 1, 1], "params": []},
 	T_MIDI_TRANSPOSE: {"name": "Transpose", "ins": ["midi"], "in_t": [2], "outs": ["midi"], "out_t": [2],
 		"params": [{"n": "semitones", "min": -24, "max": 24, "step": 1, "def": 0}]},
+	T_MIDI_ARP: {"name": "Arp", "ins": ["midi"], "in_t": [2], "outs": ["midi"], "out_t": [2],
+		"params": [{"n": "bpm", "min": 20, "max": 300, "def": 120},
+				   {"n": "division", "min": 1, "max": 8, "step": 1, "def": 4},
+				   {"n": "mode", "min": 0, "max": 3, "step": 1, "def": 0},
+				   {"n": "octaves", "min": 1, "max": 4, "step": 1, "def": 1},
+				   {"n": "gate", "min": 0.05, "max": 1.0, "def": 0.5}]},
 }
 
 const KEYMAP := {
@@ -119,7 +125,7 @@ func _build_ui() -> void:
 	var bar := HBoxContainer.new()
 	vbox.add_child(bar)
 	var al := Label.new(); al.text = "Add:"; bar.add_child(al)
-	for t in [T_KEYBOARD, T_SEQUENCER, T_MIDI_TRANSPOSE, T_VOICES, T_OSC, T_NOISE, T_FILTER, T_ADSR, T_LFO, T_VCA, T_MIXER, T_OUTPUT]:
+	for t in [T_KEYBOARD, T_SEQUENCER, T_MIDI_TRANSPOSE, T_MIDI_ARP, T_VOICES, T_OSC, T_NOISE, T_FILTER, T_ADSR, T_LFO, T_VCA, T_MIXER, T_OUTPUT]:
 		_btn(bar, CATALOG[t]["name"], _on_add_button.bind(t))
 	bar.add_child(VSeparator.new())
 	master_slider = _global_slider(bar, "master", G_MASTER_GAIN, 0.0, 0.6)

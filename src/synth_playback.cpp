@@ -111,23 +111,76 @@ bool SynthPlayback::trace_to_voices(uint32_t start_id, int &transpose) {
 	return false;
 }
 
+// Like trace_to_voices, but for the keyboard: stops at the first arpeggiator it
+// meets (so keyboard notes feed that arp), and reports it via [param arp_id].
+bool SynthPlayback::trace_keyboard(uint32_t start_id, int &transpose, int &arp_id) {
+	transpose = 0;
+	arp_id = -1;
+	uint32_t cur = start_id;
+	for (int guard = 0; guard < 64; ++guard) {
+		bool found = false;
+		for (const Connection &c : patch.connections) {
+			if (c.src_id != cur) {
+				continue;
+			}
+			ModuleSpec *d = patch.find(c.dst_id);
+			if (!d) {
+				continue;
+			}
+			if (d->type == MOD_VOICES) {
+				return true;
+			}
+			if (d->type == MOD_MIDI_ARP) {
+				arp_id = static_cast<int>(c.dst_id);
+				return true; // keyboard feeds the arp
+			}
+			if (d->type == MOD_MIDI_TRANSPOSE) {
+				transpose += static_cast<int>(d->params[0]);
+				cur = c.dst_id;
+				found = true;
+				break;
+			}
+		}
+		if (!found) {
+			return false;
+		}
+	}
+	return false;
+}
+
 void SynthPlayback::recompute_routing() {
 	kbd_routed = false;
 	kbd_transpose = 0;
+	kbd_arp_id = -1;
 	for (auto &kv : seqs) {
+		kv.second.routed = false;
+		kv.second.transpose = 0;
+	}
+	for (auto &kv : arps) {
 		kv.second.routed = false;
 		kv.second.transpose = 0;
 	}
 	for (const ModuleSpec &m : patch.modules) {
 		if (m.type == MOD_KEYBOARD) {
 			int t = 0;
-			if (!kbd_routed && trace_to_voices(m.id, t)) {
+			int a = -1;
+			if (!kbd_routed && trace_keyboard(m.id, t, a)) {
 				kbd_routed = true;
 				kbd_transpose = t;
+				kbd_arp_id = a;
 			}
 		} else if (m.type == MOD_SEQUENCER) {
 			auto it = seqs.find(m.id);
 			if (it != seqs.end()) {
+				int t = 0;
+				if (trace_to_voices(m.id, t)) {
+					it->second.routed = true;
+					it->second.transpose = t;
+				}
+			}
+		} else if (m.type == MOD_MIDI_ARP) {
+			auto it = arps.find(m.id);
+			if (it != arps.end()) {
 				int t = 0;
 				if (trace_to_voices(m.id, t)) {
 					it->second.routed = true;
@@ -185,12 +238,15 @@ void SynthPlayback::drain_commands() {
 				patch.add_module(cmd.a, static_cast<int>(cmd.b));
 				if (static_cast<int>(cmd.b) == MOD_SEQUENCER) {
 					seqs[cmd.a] = Sequencer();
+				} else if (static_cast<int>(cmd.b) == MOD_MIDI_ARP) {
+					arps[cmd.a] = Arpeggiator();
 				}
 				need_rebuild = true;
 				break;
 			case Command::REMOVE_MODULE:
 				patch.remove_module(cmd.a);
 				seqs.erase(cmd.a);
+				arps.erase(cmd.a);
 				need_rebuild = true;
 				break;
 			case Command::CONNECT:
@@ -211,14 +267,30 @@ void SynthPlayback::drain_commands() {
 				}
 			} break;
 			case Command::NOTE_ON:
-				// Keyboard notes only sound if a Keyboard module is patched to Voices.
+				// Keyboard notes only sound if the keyboard reaches a Voices module.
 				if (master_enabled && kbd_routed) {
-					note_on(static_cast<int>(cmd.a) + kbd_transpose, cmd.value);
+					const int note = static_cast<int>(cmd.a) + kbd_transpose;
+					if (kbd_arp_id >= 0) {
+						auto it = arps.find(static_cast<uint32_t>(kbd_arp_id));
+						if (it != arps.end()) {
+							it->second.add_held(note); // arp clocks it out
+						}
+					} else {
+						note_on(note, cmd.value);
+					}
 				}
 				break;
-			case Command::NOTE_OFF:
-				note_off(static_cast<int>(cmd.a) + kbd_transpose); // always free
-				break;
+			case Command::NOTE_OFF: {
+				const int note = static_cast<int>(cmd.a) + kbd_transpose;
+				if (kbd_arp_id >= 0) {
+					auto it = arps.find(static_cast<uint32_t>(kbd_arp_id));
+					if (it != arps.end()) {
+						it->second.remove_held(note);
+					}
+				} else {
+					note_off(note); // always free
+				}
+			} break;
 			case Command::SET_GLOBAL:
 				if (cmd.a < static_cast<uint32_t>(G_COUNT)) {
 					globals[cmd.a] = cmd.value;
@@ -228,6 +300,7 @@ void SynthPlayback::drain_commands() {
 				patch.modules.clear();
 				patch.connections.clear();
 				seqs.clear();
+				arps.clear();
 				need_rebuild = true;
 				break;
 			case Command::SEQ_PLAY:
@@ -358,6 +431,67 @@ int32_t SynthPlayback::_mix(AudioFrame *p_buffer, float p_rate_scale, int32_t p_
 			}
 		}
 
+		// Arpeggiators: clock through held notes (runs whenever keys are held).
+		for (auto &kv : arps) {
+			Arpeggiator &ar = kv.second;
+			ModuleSpec *spec = patch.find(kv.first);
+			if (!spec) {
+				continue;
+			}
+			if (ar.held.empty()) {
+				if (ar.active >= 0) {
+					note_off(ar.active);
+					ar.active = -1;
+				}
+				ar.step = -1;
+				ar.to_step = 0.0;
+				ar.to_off = 1e18;
+				continue;
+			}
+			const float bpm = spec->params[0] > 1.0f ? spec->params[0] : 120.0f;
+			int division = static_cast<int>(spec->params[1]);
+			if (division < 1) {
+				division = 1;
+			}
+			const int mode = static_cast<int>(spec->params[2]);
+			const int octaves = static_cast<int>(spec->params[3]);
+			const float gate = spec->params[4];
+			const double slen = sample_rate * 60.0 / bpm / division;
+			if (ar.to_step <= 0.0) {
+				if (ar.active >= 0) {
+					note_off(ar.active);
+					ar.active = -1;
+				}
+				ar.step++;
+				ar.to_step += slen;
+				const int an = ar.note_for(ar.step, mode, octaves);
+				if (an >= 0) {
+					const int nn = an + ar.transpose;
+					if (master_enabled && ar.routed) {
+						note_on(nn, 0.9f);
+						ar.active = nn;
+					}
+					ar.to_off = slen * gate;
+					if (state) {
+						Event ev;
+						ev.type = Event::SEQ_STEP;
+						ev.seq_id = kv.first;
+						ev.step = static_cast<uint32_t>(ar.step);
+						ev.note = nn;
+						ev.value = 0.9f;
+						state->events.push(ev);
+					}
+				} else {
+					ar.to_off = 1e18;
+				}
+			}
+			if (ar.active >= 0 && ar.to_off <= 0.0) {
+				note_off(ar.active);
+				ar.active = -1;
+				ar.to_off = 1e18;
+			}
+		}
+
 		int n = remaining < MAX_BLOCK ? remaining : MAX_BLOCK;
 		if (seq_playing) {
 			for (auto &kv : seqs) {
@@ -377,6 +511,28 @@ int32_t SynthPlayback::_mix(AudioFrame *p_buffer, float p_rate_scale, int32_t p_
 					if (to < n) {
 						n = to;
 					}
+				}
+			}
+		}
+		for (auto &kv : arps) {
+			Arpeggiator &ar = kv.second;
+			if (ar.held.empty()) {
+				continue;
+			}
+			int ts = static_cast<int>(std::ceil(ar.to_step));
+			if (ts < 1) {
+				ts = 1;
+			}
+			if (ts < n) {
+				n = ts;
+			}
+			if (ar.active >= 0) {
+				int to = static_cast<int>(std::ceil(ar.to_off));
+				if (to < 1) {
+					to = 1;
+				}
+				if (to < n) {
+					n = to;
 				}
 			}
 		}
@@ -438,6 +594,16 @@ int32_t SynthPlayback::_mix(AudioFrame *p_buffer, float p_rate_scale, int32_t p_
 				if (sq.active >= 0) {
 					sq.to_off -= n;
 				}
+			}
+		}
+		for (auto &kv : arps) {
+			Arpeggiator &ar = kv.second;
+			if (ar.held.empty()) {
+				continue;
+			}
+			ar.to_step -= n;
+			if (ar.active >= 0) {
+				ar.to_off -= n;
 			}
 		}
 

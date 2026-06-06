@@ -67,6 +67,11 @@
 			<param index="0" name="id" type="int" />
 			<description>Adds a MIDI transpose effect and returns its typed handle.</description>
 		</method>
+		<method name="add_arpeggiator">
+			<return type="SynthArpeggiator" />
+			<param index="0" name="id" type="int" />
+			<description>Adds a MIDI arpeggiator and returns its typed handle.</description>
+		</method>
 		<method name="add_keyboard">
 			<return type="SynthModule" />
 			<param index="0" name="id" type="int" />
