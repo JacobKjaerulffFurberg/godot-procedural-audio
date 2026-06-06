@@ -1,0 +1,21 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://keyboard.gd" id="1"]
+
+[node name="Keyboard" type="Node"]
+script = ExtResource("1")
+
+[node name="Label" type="Label" parent="."]
+offset_left = 24.0
+offset_top = 24.0
+offset_right = 760.0
+offset_bottom = 520.0
+text = "SYNTH KEYBOARD (Ableton layout)
+
+White keys:  A S D F G H J K L
+Black keys:    W E   T Y U   O P
+
+Z / X  :  octave down / up
+1 / 2 / 3  :  sine / saw / square
+
+(monophonic, last-note priority)"
