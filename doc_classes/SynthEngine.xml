@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SynthEngine" inherits="AudioStream" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>
+		Control surface for the native modular synthesizer engine.
+	</brief_description>
+	<description>
+		[SynthEngine] is an [AudioStream] backed by a C++ DSP graph. Assign an instance to an [AudioStreamPlayer] and call [method AudioStreamPlayer.play] to start the audio thread.
+		The patch (modules and connections) is authored from GDScript through the graph-editing methods below; every call is non-blocking and is applied on the audio thread via a lock-free queue. Module ids are chosen by the caller and must be unique within one engine.
+		Module [code]type[/code] values match the engine's module table: 0 Note, 1 Osc, 2 Noise, 3 Filter, 4 ADSR, 5 LFO, 6 VCA, 7 Mixer, 8 Output, 9 Keyboard, 10 Sequencer, 11 Voices, 12 MIDI Transpose.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_module">
+			<return type="SynthModule" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="type" type="int" />
+			<description>
+				Adds a module of the given [param type] with the caller-assigned unique [param id], and returns a typed handle to it (a [SynthSequencer] when [param type] is a sequencer). New modules start with sensible default parameters. Use the handle's [method SynthModule.set_param] instead of indices.
+			</description>
+		</method>
+		<method name="make_handle">
+			<return type="SynthModule" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="type" type="int" />
+			<description>
+				Returns a handle to an already-existing module without adding it again. Useful when rebuilding UI for a patch the engine already holds.
+			</description>
+		</method>
+		<method name="add_oscillator">
+			<return type="SynthOscillator" />
+			<param index="0" name="id" type="int" />
+			<description>Adds an oscillator and returns its typed handle.</description>
+		</method>
+		<method name="add_noise">
+			<return type="SynthModule" />
+			<param index="0" name="id" type="int" />
+			<description>Adds a white-noise source and returns its handle.</description>
+		</method>
+		<method name="add_filter">
+			<return type="SynthFilter" />
+			<param index="0" name="id" type="int" />
+			<description>Adds a low-pass filter and returns its typed handle.</description>
+		</method>
+		<method name="add_adsr">
+			<return type="SynthADSR" />
+			<param index="0" name="id" type="int" />
+			<description>Adds a DAHDSR envelope and returns its typed handle.</description>
+		</method>
+		<method name="add_lfo">
+			<return type="SynthLFO" />
+			<param index="0" name="id" type="int" />
+			<description>Adds an LFO and returns its typed handle.</description>
+		</method>
+		<method name="add_vca">
+			<return type="SynthVCA" />
+			<param index="0" name="id" type="int" />
+			<description>Adds a VCA and returns its typed handle.</description>
+		</method>
+		<method name="add_mixer">
+			<return type="SynthMixer" />
+			<param index="0" name="id" type="int" />
+			<description>Adds a four-input mixer and returns its typed handle.</description>
+		</method>
+		<method name="add_transpose">
+			<return type="SynthMidiTranspose" />
+			<param index="0" name="id" type="int" />
+			<description>Adds a MIDI transpose effect and returns its typed handle.</description>
+		</method>
+		<method name="add_keyboard">
+			<return type="SynthModule" />
+			<param index="0" name="id" type="int" />
+			<description>Adds a Keyboard MIDI source and returns its handle.</description>
+		</method>
+		<method name="add_sequencer">
+			<return type="SynthSequencer" />
+			<param index="0" name="id" type="int" />
+			<description>Adds a step Sequencer and returns its typed handle.</description>
+		</method>
+		<method name="add_voices">
+			<return type="SynthModule" />
+			<param index="0" name="id" type="int" />
+			<description>Adds a Voices node (the polyphony boundary) and returns its handle.</description>
+		</method>
+		<method name="add_output">
+			<return type="SynthModule" />
+			<param index="0" name="id" type="int" />
+			<description>Adds the patch Output node and returns its handle.</description>
+		</method>
+		<method name="remove_module">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Removes the module with [param id] and any connections touching it.
+			</description>
+		</method>
+		<method name="connect_ports">
+			<return type="void" />
+			<param index="0" name="src_id" type="int" />
+			<param index="1" name="src_port" type="int" />
+			<param index="2" name="dst_id" type="int" />
+			<param index="3" name="dst_port" type="int" />
+			<description>
+				Connects output [param src_port] of module [param src_id] to input [param dst_port] of module [param dst_id]. Multiple sources feeding one input are summed.
+			</description>
+		</method>
+		<method name="disconnect_ports">
+			<return type="void" />
+			<param index="0" name="src_id" type="int" />
+			<param index="1" name="src_port" type="int" />
+			<param index="2" name="dst_id" type="int" />
+			<param index="3" name="dst_port" type="int" />
+			<description>
+				Removes the connection added by [method connect_ports] with the same endpoints.
+			</description>
+		</method>
+		<method name="clear_patch">
+			<return type="void" />
+			<description>
+				Removes all modules and connections, leaving an empty patch.
+			</description>
+		</method>
+		<method name="note_on">
+			<return type="void" />
+			<param index="0" name="midi" type="int" />
+			<param index="1" name="velocity" type="float" default="1.0" />
+			<description>
+				Triggers a voice at the given [param midi] note and [param velocity] (0..1). Only sounds if a Keyboard module is patched into a Voices module. Allocation steals the oldest voice when all are busy.
+			</description>
+		</method>
+		<method name="note_off">
+			<return type="void" />
+			<param index="0" name="midi" type="int" />
+			<description>
+				Releases voices playing [param midi] (started via [method note_on]).
+			</description>
+		</method>
+		<method name="set_global">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="value" type="float" />
+			<description>
+				Sets a post-mix global parameter. [param id]: 0 master gain, 1 delay time, 2 delay feedback, 3 delay mix, 4 reverb room, 5 reverb damp, 6 reverb width, 7 reverb mix.
+			</description>
+		</method>
+		<method name="seq_play">
+			<return type="void" />
+			<param index="0" name="playing" type="bool" />
+			<description>
+				Starts ([code]true[/code]) or stops ([code]false[/code]) the transport for every Sequencer module in this engine. On start, all sequencers reset to step 0.
+			</description>
+		</method>
+		<method name="seq_enable">
+			<return type="void" />
+			<param index="0" name="enabled" type="bool" />
+			<description>
+				Master mute for the whole engine (the "armed" gate). When [code]false[/code], neither the keyboard nor sequencers sound.
+			</description>
+		</method>
+		<method name="poll_events">
+			<return type="void" />
+			<description>
+				Drains pending audio-thread events on the main thread, emitting [signal sequencer_step] for each. Call once per frame (for example from [code]_process[/code]).
+			</description>
+		</method>
+		<method name="version" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns a human-readable engine version/build string.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="sequencer_step">
+			<param index="0" name="seq_id" type="int" />
+			<param index="1" name="step" type="int" />
+			<param index="2" name="note" type="int" />
+			<description>
+				Emitted from [method poll_events] when a Sequencer module reaches an active step. [param seq_id] is the Sequencer module's id, [param step] is the step index, [param note] is the MIDI note played (after any transpose). Use it to drive gameplay in time with the music.
+			</description>
+		</signal>
+	</signals>
+</class>

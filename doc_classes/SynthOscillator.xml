@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SynthOscillator" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>Band-limited oscillator handle.</brief_description>
+	<description>Typed handle for an oscillator module. Returned by [method SynthEngine.add_oscillator].</description>
+	<tutorials></tutorials>
+	<members>
+		<member name="waveform" type="int" setter="set_waveform" getter="get_waveform" default="1">Waveform: 0 sine, 1 saw, 2 square.</member>
+		<member name="tune" type="float" setter="set_tune" getter="get_tune" default="0.0">Pitch offset in semitones.</member>
+		<member name="fm_amount" type="float" setter="set_fm_amount" getter="get_fm_amount" default="0.0">Linear FM depth (Hz) applied from the [code]fm[/code] input.</member>
+	</members>
+</class>

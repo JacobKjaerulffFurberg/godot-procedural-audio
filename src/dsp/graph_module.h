@@ -39,6 +39,29 @@ enum GlobalId {
 
 static const int MAX_PARAMS = 8;
 
+// Parameter names per module type, in set_param index order. Used by the
+// SynthModule handle API so scripts use names instead of indices. Returns the
+// count and sets [param names].
+inline int module_param_names(int type, const char *const *&names) {
+	static const char *osc[] = { "wave", "tune", "fm_amt" };
+	static const char *filter[] = { "cutoff", "res", "mod_oct" };
+	static const char *adsr[] = { "delay", "attack", "hold", "decay", "sustain", "release" };
+	static const char *lfo[] = { "rate", "wave" };
+	static const char *vca[] = { "gain" };
+	static const char *mixer[] = { "a", "b", "c", "d" };
+	static const char *transpose[] = { "semitones" };
+	switch (type) {
+		case MOD_OSC: names = osc; return 3;
+		case MOD_FILTER: names = filter; return 3;
+		case MOD_ADSR: names = adsr; return 6;
+		case MOD_LFO: names = lfo; return 2;
+		case MOD_VCA: names = vca; return 1;
+		case MOD_MIXER: names = mixer; return 4;
+		case MOD_MIDI_TRANSPOSE: names = transpose; return 1;
+		default: names = nullptr; return 0;
+	}
+}
+
 // Per-voice note state, passed to every module each block (only NoteSource uses it).
 struct VoiceContext {
 	double sr = 48000.0;

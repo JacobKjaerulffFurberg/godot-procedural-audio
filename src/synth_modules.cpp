@@ -1,0 +1,46 @@
+#include "synth_modules.h"
+
+#include <godot_cpp/core/class_db.hpp>
+
+using namespace godot;
+
+void SynthOscillator::_bind_methods() {
+	SYNTH_BIND_INT(SynthOscillator, waveform);
+	SYNTH_BIND_FLOAT(SynthOscillator, tune);
+	SYNTH_BIND_FLOAT(SynthOscillator, fm_amount);
+}
+
+void SynthFilter::_bind_methods() {
+	SYNTH_BIND_FLOAT(SynthFilter, cutoff);
+	SYNTH_BIND_FLOAT(SynthFilter, resonance);
+	SYNTH_BIND_FLOAT(SynthFilter, mod_octaves);
+}
+
+void SynthADSR::_bind_methods() {
+	SYNTH_BIND_FLOAT(SynthADSR, delay);
+	SYNTH_BIND_FLOAT(SynthADSR, attack);
+	SYNTH_BIND_FLOAT(SynthADSR, hold);
+	SYNTH_BIND_FLOAT(SynthADSR, decay);
+	SYNTH_BIND_FLOAT(SynthADSR, sustain);
+	SYNTH_BIND_FLOAT(SynthADSR, release);
+}
+
+void SynthLFO::_bind_methods() {
+	SYNTH_BIND_FLOAT(SynthLFO, rate);
+	SYNTH_BIND_INT(SynthLFO, waveform);
+}
+
+void SynthVCA::_bind_methods() {
+	SYNTH_BIND_FLOAT(SynthVCA, gain);
+}
+
+void SynthMixer::_bind_methods() {
+	SYNTH_BIND_FLOAT(SynthMixer, a);
+	SYNTH_BIND_FLOAT(SynthMixer, b);
+	SYNTH_BIND_FLOAT(SynthMixer, c);
+	SYNTH_BIND_FLOAT(SynthMixer, d);
+}
+
+void SynthMidiTranspose::_bind_methods() {
+	SYNTH_BIND_INT(SynthMidiTranspose, semitones);
+}

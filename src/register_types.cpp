@@ -1,7 +1,10 @@
 #include "register_types.h"
 
 #include "synth_engine.h"
+#include "synth_module.h"
+#include "synth_modules.h"
 #include "synth_playback.h"
+#include "synth_sequencer.h"
 
 #include <gdextension_interface.h>
 #include <godot_cpp/core/defs.hpp>
@@ -14,6 +17,15 @@ void initialize_synth_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 
+	GDREGISTER_CLASS(SynthModule);
+	GDREGISTER_CLASS(SynthOscillator);
+	GDREGISTER_CLASS(SynthFilter);
+	GDREGISTER_CLASS(SynthADSR);
+	GDREGISTER_CLASS(SynthLFO);
+	GDREGISTER_CLASS(SynthVCA);
+	GDREGISTER_CLASS(SynthMixer);
+	GDREGISTER_CLASS(SynthMidiTranspose);
+	GDREGISTER_CLASS(SynthSequencer);
 	GDREGISTER_CLASS(SynthPlayback);
 	GDREGISTER_CLASS(SynthEngine);
 }

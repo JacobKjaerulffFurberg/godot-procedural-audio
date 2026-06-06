@@ -8,6 +8,15 @@ env = SConscript("godot-cpp/SConstruct")
 env.Append(CPPPATH=["src/"])
 sources = Glob("src/*.cpp")
 
+# Compile the class-reference XML (doc_classes/) into the editor/debug library so
+# the extension's methods show up in Godot's built-in F1 help.
+if env["target"] in ["editor", "template_debug"]:
+    try:
+        doc_data = env.GodotCPPDocData("src/gen/doc_data.gen.cpp", source=Glob("doc_classes/*.xml"))
+        sources.append(doc_data)
+    except AttributeError:
+        print("Skipping class-reference docs (godot-cpp lacks doc support).")
+
 libname = "libsynth"
 bindir = "bin"
 

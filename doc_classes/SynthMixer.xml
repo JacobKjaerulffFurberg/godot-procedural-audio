@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SynthMixer" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>Four-input mixer handle.</brief_description>
+	<description>Typed handle for a mixer module (weighted sum of four inputs). Returned by [method SynthEngine.add_mixer].</description>
+	<tutorials></tutorials>
+	<members>
+		<member name="a" type="float" setter="set_a" getter="get_a" default="1.0">Level of input a.</member>
+		<member name="b" type="float" setter="set_b" getter="get_b" default="1.0">Level of input b.</member>
+		<member name="c" type="float" setter="set_c" getter="get_c" default="1.0">Level of input c.</member>
+		<member name="d" type="float" setter="set_d" getter="get_d" default="1.0">Level of input d.</member>
+	</members>
+</class>

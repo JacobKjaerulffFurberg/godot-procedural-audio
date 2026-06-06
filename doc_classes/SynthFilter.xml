@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SynthFilter" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>State-variable low-pass filter handle.</brief_description>
+	<description>Typed handle for a filter module. Returned by [method SynthEngine.add_filter].</description>
+	<tutorials></tutorials>
+	<members>
+		<member name="cutoff" type="float" setter="set_cutoff" getter="get_cutoff" default="2200.0">Cutoff frequency in Hz.</member>
+		<member name="resonance" type="float" setter="set_resonance" getter="get_resonance" default="0.3">Resonance, 0..1 (approaches self-oscillation near 1).</member>
+		<member name="mod_octaves" type="float" setter="set_mod_octaves" getter="get_mod_octaves" default="0.0">Cutoff modulation depth in octaves, applied from the [code]cutoff[/code] input.</member>
+	</members>
+</class>

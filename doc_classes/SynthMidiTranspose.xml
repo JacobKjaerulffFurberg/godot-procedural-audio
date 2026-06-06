@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SynthMidiTranspose" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>MIDI transpose effect handle.</brief_description>
+	<description>Typed handle for a MIDI transpose module. Patched between a MIDI source (Keyboard/Sequencer) and a Voices module, it shifts incoming notes. Returned by [method SynthEngine.add_transpose].</description>
+	<tutorials></tutorials>
+	<members>
+		<member name="semitones" type="int" setter="set_semitones" getter="get_semitones" default="0">Semitone offset added to notes passing through.</member>
+	</members>
+</class>

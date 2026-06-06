@@ -2,25 +2,44 @@
 
 #include <godot_cpp/core/class_db.hpp>
 
+#include "dsp/graph_module.h"
+#include "synth_modules.h"
 #include "synth_playback.h"
+#include "synth_sequencer.h"
 
 using namespace godot;
 
+template <class T>
+static Ref<T> make_typed(const std::shared_ptr<synth::EngineState> &st, int id, int type) {
+	Ref<T> r;
+	r.instantiate();
+	r->_setup(st, id, type);
+	return r;
+}
+
 void SynthEngine::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_module", "id", "type"), &SynthEngine::add_module);
+	ClassDB::bind_method(D_METHOD("make_handle", "id", "type"), &SynthEngine::make_handle);
+	ClassDB::bind_method(D_METHOD("add_oscillator", "id"), &SynthEngine::add_oscillator);
+	ClassDB::bind_method(D_METHOD("add_noise", "id"), &SynthEngine::add_noise);
+	ClassDB::bind_method(D_METHOD("add_filter", "id"), &SynthEngine::add_filter);
+	ClassDB::bind_method(D_METHOD("add_adsr", "id"), &SynthEngine::add_adsr);
+	ClassDB::bind_method(D_METHOD("add_lfo", "id"), &SynthEngine::add_lfo);
+	ClassDB::bind_method(D_METHOD("add_vca", "id"), &SynthEngine::add_vca);
+	ClassDB::bind_method(D_METHOD("add_mixer", "id"), &SynthEngine::add_mixer);
+	ClassDB::bind_method(D_METHOD("add_transpose", "id"), &SynthEngine::add_transpose);
+	ClassDB::bind_method(D_METHOD("add_keyboard", "id"), &SynthEngine::add_keyboard);
+	ClassDB::bind_method(D_METHOD("add_sequencer", "id"), &SynthEngine::add_sequencer);
+	ClassDB::bind_method(D_METHOD("add_voices", "id"), &SynthEngine::add_voices);
+	ClassDB::bind_method(D_METHOD("add_output", "id"), &SynthEngine::add_output);
 	ClassDB::bind_method(D_METHOD("remove_module", "id"), &SynthEngine::remove_module);
 	ClassDB::bind_method(D_METHOD("connect_ports", "src_id", "src_port", "dst_id", "dst_port"), &SynthEngine::connect_ports);
 	ClassDB::bind_method(D_METHOD("disconnect_ports", "src_id", "src_port", "dst_id", "dst_port"), &SynthEngine::disconnect_ports);
-	ClassDB::bind_method(D_METHOD("set_module_param", "id", "param_index", "value"), &SynthEngine::set_module_param);
 	ClassDB::bind_method(D_METHOD("clear_patch"), &SynthEngine::clear_patch);
 	ClassDB::bind_method(D_METHOD("note_on", "midi", "velocity"), &SynthEngine::note_on, DEFVAL(1.0));
 	ClassDB::bind_method(D_METHOD("note_off", "midi"), &SynthEngine::note_off);
 	ClassDB::bind_method(D_METHOD("set_global", "id", "value"), &SynthEngine::set_global);
 	ClassDB::bind_method(D_METHOD("seq_play", "playing"), &SynthEngine::seq_play);
-	ClassDB::bind_method(D_METHOD("seq_set_bpm", "seq_id", "bpm"), &SynthEngine::seq_set_bpm);
-	ClassDB::bind_method(D_METHOD("seq_set_gate", "seq_id", "gate"), &SynthEngine::seq_set_gate);
-	ClassDB::bind_method(D_METHOD("seq_set_swing", "seq_id", "swing"), &SynthEngine::seq_set_swing);
-	ClassDB::bind_method(D_METHOD("seq_set_step", "seq_id", "index", "on", "note"), &SynthEngine::seq_set_step);
 	ClassDB::bind_method(D_METHOD("seq_enable", "enabled"), &SynthEngine::seq_enable);
 	ClassDB::bind_method(D_METHOD("poll_events"), &SynthEngine::poll_events);
 	ClassDB::bind_method(D_METHOD("version"), &SynthEngine::version);
@@ -52,13 +71,55 @@ void SynthEngine::push(const synth::Command &cmd) {
 	state->commands.push(cmd);
 }
 
-void SynthEngine::add_module(int id, int type) {
+Ref<SynthModule> SynthEngine::add_module(int id, int type) {
 	synth::Command c;
 	c.type = synth::Command::ADD_MODULE;
 	c.a = static_cast<uint32_t>(id);
 	c.b = static_cast<uint32_t>(type);
 	push(c);
+	return make_handle(id, type);
 }
+
+Ref<SynthModule> SynthEngine::make_handle(int id, int type) {
+	switch (type) {
+		case synth::MOD_OSC: return make_typed<SynthOscillator>(state, id, type);
+		case synth::MOD_FILTER: return make_typed<SynthFilter>(state, id, type);
+		case synth::MOD_ADSR: return make_typed<SynthADSR>(state, id, type);
+		case synth::MOD_LFO: return make_typed<SynthLFO>(state, id, type);
+		case synth::MOD_VCA: return make_typed<SynthVCA>(state, id, type);
+		case synth::MOD_MIXER: return make_typed<SynthMixer>(state, id, type);
+		case synth::MOD_MIDI_TRANSPOSE: return make_typed<SynthMidiTranspose>(state, id, type);
+		case synth::MOD_SEQUENCER: return make_typed<SynthSequencer>(state, id, type);
+		default: return make_typed<SynthModule>(state, id, type);
+	}
+}
+
+// --- Typed factories --------------------------------------------------------
+// Each pushes ADD_MODULE then returns the typed handle.
+#define SYNTH_FACTORY(method, RetType, MOD)                            \
+	Ref<RetType> SynthEngine::method(int id) {                         \
+		synth::Command c;                                              \
+		c.type = synth::Command::ADD_MODULE;                          \
+		c.a = static_cast<uint32_t>(id);                              \
+		c.b = static_cast<uint32_t>(MOD);                             \
+		push(c);                                                       \
+		return make_typed<RetType>(state, id, MOD);                   \
+	}
+
+SYNTH_FACTORY(add_oscillator, SynthOscillator, synth::MOD_OSC)
+SYNTH_FACTORY(add_noise, SynthModule, synth::MOD_NOISE)
+SYNTH_FACTORY(add_filter, SynthFilter, synth::MOD_FILTER)
+SYNTH_FACTORY(add_adsr, SynthADSR, synth::MOD_ADSR)
+SYNTH_FACTORY(add_lfo, SynthLFO, synth::MOD_LFO)
+SYNTH_FACTORY(add_vca, SynthVCA, synth::MOD_VCA)
+SYNTH_FACTORY(add_mixer, SynthMixer, synth::MOD_MIXER)
+SYNTH_FACTORY(add_transpose, SynthMidiTranspose, synth::MOD_MIDI_TRANSPOSE)
+SYNTH_FACTORY(add_keyboard, SynthModule, synth::MOD_KEYBOARD)
+SYNTH_FACTORY(add_sequencer, SynthSequencer, synth::MOD_SEQUENCER)
+SYNTH_FACTORY(add_voices, SynthModule, synth::MOD_VOICES)
+SYNTH_FACTORY(add_output, SynthModule, synth::MOD_OUTPUT)
+
+#undef SYNTH_FACTORY
 
 void SynthEngine::remove_module(int id) {
 	synth::Command c;
@@ -84,15 +145,6 @@ void SynthEngine::disconnect_ports(int src_id, int src_port, int dst_id, int dst
 	c.b = static_cast<uint32_t>(src_port);
 	c.c = static_cast<uint32_t>(dst_id);
 	c.d = static_cast<uint32_t>(dst_port);
-	push(c);
-}
-
-void SynthEngine::set_module_param(int id, int param_index, float value) {
-	synth::Command c;
-	c.type = synth::Command::SET_PARAM;
-	c.a = static_cast<uint32_t>(id);
-	c.b = static_cast<uint32_t>(param_index);
-	c.value = value;
 	push(c);
 }
 
@@ -129,40 +181,6 @@ void SynthEngine::seq_play(bool playing) {
 	synth::Command c;
 	c.type = synth::Command::SEQ_PLAY;
 	c.value = playing ? 1.0f : 0.0f;
-	push(c);
-}
-
-void SynthEngine::seq_set_bpm(int seq_id, float bpm) {
-	synth::Command c;
-	c.type = synth::Command::SEQ_BPM;
-	c.a = static_cast<uint32_t>(seq_id);
-	c.value = bpm;
-	push(c);
-}
-
-void SynthEngine::seq_set_gate(int seq_id, float gate) {
-	synth::Command c;
-	c.type = synth::Command::SEQ_GATE;
-	c.a = static_cast<uint32_t>(seq_id);
-	c.value = gate;
-	push(c);
-}
-
-void SynthEngine::seq_set_swing(int seq_id, float swing) {
-	synth::Command c;
-	c.type = synth::Command::SEQ_SWING;
-	c.a = static_cast<uint32_t>(seq_id);
-	c.value = swing;
-	push(c);
-}
-
-void SynthEngine::seq_set_step(int seq_id, int index, bool on, int note) {
-	synth::Command c;
-	c.type = synth::Command::SEQ_STEP;
-	c.a = static_cast<uint32_t>(seq_id);
-	c.b = static_cast<uint32_t>(index);
-	c.c = on ? 1u : 0u;
-	c.value = static_cast<float>(note);
 	push(c);
 }
 

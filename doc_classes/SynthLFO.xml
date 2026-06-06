@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SynthLFO" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>Low-frequency oscillator handle.</brief_description>
+	<description>Typed handle for an LFO module (bipolar output). Returned by [method SynthEngine.add_lfo].</description>
+	<tutorials></tutorials>
+	<members>
+		<member name="rate" type="float" setter="set_rate" getter="get_rate" default="5.0">Rate in Hz.</member>
+		<member name="waveform" type="int" setter="set_waveform" getter="get_waveform" default="0">Waveform: 0 sine, 1 triangle, 2 saw, 3 square.</member>
+	</members>
+</class>

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SynthModule" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>
+		Typed handle to one module in a [SynthEngine] patch.
+	</brief_description>
+	<description>
+		Returned by [method SynthEngine.add_module] (and [method SynthEngine.make_handle]). Forwards parameter changes to the audio thread. Set parameters by name — call [method get_param_names] to discover them.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_id" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the module's id within its engine.
+			</description>
+		</method>
+		<method name="get_module_type" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the module's type code (see [method SynthEngine.add_module]).
+			</description>
+		</method>
+		<method name="get_param_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of this module's settable parameters, in order.
+			</description>
+		</method>
+		<method name="set_param">
+			<return type="void" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="value" type="float" />
+			<description>
+				Sets the parameter [param name] (one of [method get_param_names]) to [param value]. Unknown names are ignored.
+			</description>
+		</method>
+	</methods>
+</class>

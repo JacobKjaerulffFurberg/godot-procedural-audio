@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SynthADSR" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>DAHDSR envelope handle.</brief_description>
+	<description>Typed handle for an envelope module (delay, attack, hold, decay, sustain, release). Returned by [method SynthEngine.add_adsr]. Times are in seconds; sustain is a 0..1 level.</description>
+	<tutorials></tutorials>
+	<members>
+		<member name="delay" type="float" setter="set_delay" getter="get_delay" default="0.0">Flat delay before the attack, seconds.</member>
+		<member name="attack" type="float" setter="set_attack" getter="get_attack" default="0.005">Attack time, seconds.</member>
+		<member name="hold" type="float" setter="set_hold" getter="get_hold" default="0.0">Hold time at full level, seconds.</member>
+		<member name="decay" type="float" setter="set_decay" getter="get_decay" default="0.15">Decay time, seconds.</member>
+		<member name="sustain" type="float" setter="set_sustain" getter="get_sustain" default="0.75">Sustain level, 0..1.</member>
+		<member name="release" type="float" setter="set_release" getter="get_release" default="0.3">Release time, seconds.</member>
+	</members>
+</class>
