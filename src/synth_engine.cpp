@@ -22,7 +22,23 @@ void SynthEngine::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("seq_set_swing", "seq_id", "swing"), &SynthEngine::seq_set_swing);
 	ClassDB::bind_method(D_METHOD("seq_set_step", "seq_id", "index", "on", "note"), &SynthEngine::seq_set_step);
 	ClassDB::bind_method(D_METHOD("seq_enable", "enabled"), &SynthEngine::seq_enable);
+	ClassDB::bind_method(D_METHOD("poll_events"), &SynthEngine::poll_events);
 	ClassDB::bind_method(D_METHOD("version"), &SynthEngine::version);
+
+	ADD_SIGNAL(MethodInfo("sequencer_step",
+			PropertyInfo(Variant::INT, "seq_id"),
+			PropertyInfo(Variant::INT, "step"),
+			PropertyInfo(Variant::INT, "note")));
+}
+
+void SynthEngine::poll_events() {
+	synth::Event ev;
+	while (state->events.pop(ev)) {
+		if (ev.type == synth::Event::SEQ_STEP) {
+			emit_signal("sequencer_step", static_cast<int>(ev.seq_id),
+					static_cast<int>(ev.step), static_cast<int>(ev.note));
+		}
+	}
 }
 
 SynthEngine::SynthEngine() {

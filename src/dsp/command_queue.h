@@ -52,25 +52,38 @@ struct Command {
 	float value = 0.0f;
 };
 
+// An event sent from the audio thread back to the main thread (drained each
+// frame; emitted as a Godot signal there).
+struct Event {
+	enum Type : uint32_t {
+		NONE = 0,
+		SEQ_STEP, // a sequencer fired a note: seq_id, step, note, value=velocity
+	};
+	Type type = NONE;
+	uint32_t seq_id = 0;
+	uint32_t step = 0;
+	int32_t note = 0;
+	float value = 0.0f;
+};
+
 // Single-producer / single-consumer lock-free ring buffer.
-// Producer = control thread (push). Consumer = audio thread (pop).
-template <size_t Capacity>
-class CommandQueue {
+template <typename T, size_t Capacity>
+class RingBuffer {
 	static_assert((Capacity & (Capacity - 1)) == 0, "Capacity must be a power of two");
 
 public:
-	bool push(const Command &cmd) {
+	bool push(const T &v) {
 		const size_t head = write_.load(std::memory_order_relaxed);
 		const size_t next = (head + 1) & (Capacity - 1);
 		if (next == read_.load(std::memory_order_acquire)) {
 			return false;
 		}
-		buffer_[head] = cmd;
+		buffer_[head] = v;
 		write_.store(next, std::memory_order_release);
 		return true;
 	}
 
-	bool pop(Command &out) {
+	bool pop(T &out) {
 		const size_t tail = read_.load(std::memory_order_relaxed);
 		if (tail == write_.load(std::memory_order_acquire)) {
 			return false;
@@ -81,10 +94,13 @@ public:
 	}
 
 private:
-	Command buffer_[Capacity];
+	T buffer_[Capacity];
 	std::atomic<size_t> write_{ 0 };
 	std::atomic<size_t> read_{ 0 };
 };
+
+template <size_t Capacity>
+using CommandQueue = RingBuffer<Command, Capacity>;
 
 } // namespace synth
 

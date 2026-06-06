@@ -10,7 +10,8 @@ namespace synth {
 // outlives whichever is destroyed first. The only cross-thread channel is the
 // lock-free command queue.
 struct EngineState {
-	CommandQueue<1024> commands;
+	CommandQueue<1024> commands;       // main -> audio
+	RingBuffer<Event, 1024> events;    // audio -> main
 };
 
 } // namespace synth

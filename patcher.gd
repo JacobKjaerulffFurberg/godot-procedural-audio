@@ -1,5 +1,9 @@
 extends Control
 
+# Emitted (on the main thread) whenever any sequencer step fires a note.
+# Hook gameplay to this. seq_id = the Sequencer module's id, step = 0..15.
+signal sequencer_step(synth_name, seq_id, step, note)
+
 # Modular patcher with a RACK of independent synths. Each synth is its own
 # SynthEngine (own patch + 16 voices + FX), playing through its own
 # AudioStreamPlayer. All "armed" synths sound in parallel from one keyboard.
@@ -174,6 +178,7 @@ func _new_synth() -> void:
 	var s := {"engine": e, "player": p, "name": "Synth %d" % (synths.size() + 1),
 		"armed": true, "data": _default_patch_data()}
 	synths.append(s)
+	_connect_engine_signal(s)
 	_realize_engine(s)
 	if seq_playing:
 		s["engine"].seq_play(true)
@@ -443,6 +448,7 @@ func _load_rack(path: String) -> void:
 		var s := {"engine": e, "player": p, "name": str(entry["name"]),
 			"armed": bool(entry["armed"]), "data": entry["patch"]}
 		synths.append(s)
+		_connect_engine_signal(s)
 		_realize_engine(s)
 	_select(int(rack.get("current", 0)))
 	print("[rack] loaded ", path, " (", synths.size(), " synths)")
@@ -515,6 +521,20 @@ func _toggle_transport() -> void:
 	seq_play_btn.text = "■ Stop" if seq_playing else "▶ Play"
 	for s in synths:
 		s["engine"].seq_play(seq_playing)
+
+# Drain audio-thread events each frame so engines can emit their step signals.
+func _process(_delta: float) -> void:
+	for s in synths:
+		s["engine"].poll_events()
+
+func _connect_engine_signal(s: Dictionary) -> void:
+	var sname: String = s["name"]
+	s["engine"].connect("sequencer_step", func(seq_id, step, note):
+		_on_seq_step(sname, seq_id, step, note))
+
+func _on_seq_step(sname: String, seq_id: int, step: int, note: int) -> void:
+	sequencer_step.emit(sname, seq_id, step, note)
+	print("[trigger] %s  seq#%d  step %d  note %d" % [sname, seq_id, step, note])
 
 # ======================================================================= playing
 func _midi(semi: int) -> int:

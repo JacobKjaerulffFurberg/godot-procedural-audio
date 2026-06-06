@@ -330,12 +330,22 @@ int32_t SynthPlayback::_mix(AudioFrame *p_buffer, float p_rate_scale, int32_t p_
 					sq.step = (sq.step + 1) % (sq.count > 0 ? sq.count : 1);
 					sq.to_step += sq.dur(sq.step, sample_rate);
 					if (sq.on[sq.step]) {
+						const int nn = sq.note[sq.step] + sq.transpose;
 						if (master_enabled && sq.routed) {
-							const int nn = sq.note[sq.step] + sq.transpose;
 							note_on(nn, 0.9f);
 							sq.active = nn;
 						}
 						sq.to_off = sq.dur(sq.step, sample_rate) * sq.gate;
+						// Notify the main thread (for gameplay sync), even if muted.
+						if (state) {
+							Event ev;
+							ev.type = Event::SEQ_STEP;
+							ev.seq_id = kv.first;
+							ev.step = static_cast<uint32_t>(sq.step);
+							ev.note = nn;
+							ev.value = 0.9f;
+							state->events.push(ev);
+						}
 					} else {
 						sq.to_off = 1e18;
 					}

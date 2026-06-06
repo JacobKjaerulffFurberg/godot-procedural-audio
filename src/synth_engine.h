@@ -45,6 +45,10 @@ public:
 	void seq_set_step(int seq_id, int index, bool on, int note);
 	void seq_enable(bool enabled);                        // master mute ("armed")
 
+	// Drain audio-thread events on the main thread, emitting "sequencer_step".
+	// Call once per frame (from _process).
+	void poll_events();
+
 	String version() const;
 
 	// AudioStream interface.
