@@ -56,6 +56,8 @@ inline void default_params(int type, float *p) {
 		case MOD_VCA: p[0] = 1.0f; break;
 		case MOD_MIXER: p[0] = 1.0f; p[1] = 1.0f; p[2] = 1.0f; p[3] = 1.0f; break;
 		case MOD_MIDI_ARP: p[0] = 4.0f; p[1] = 0.0f; p[2] = 1.0f; p[3] = 0.5f; break;
+		case MOD_DELAY: p[0] = 0.33f; p[1] = 0.4f; p[2] = 0.35f; break;
+		case MOD_REVERB: p[0] = 0.6f; p[1] = 0.5f; p[2] = 0.3f; break;
 		default: break;
 	}
 }
@@ -194,7 +196,7 @@ public:
 
 		out_index_ = -1;
 		for (int i = 0; i < count; ++i) {
-			if (types_[i] == MOD_OUTPUT) {
+			if (types_[i] == MOD_OUTPUT || types_[i] == MOD_MASTER_OUT) {
 				out_index_ = i;
 				break;
 			}

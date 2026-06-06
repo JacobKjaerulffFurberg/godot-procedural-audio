@@ -71,6 +71,24 @@ protected:
 	static void _bind_methods();
 };
 
+class SynthDelay : public SynthModule {
+	GDCLASS(SynthDelay, SynthModule)
+	SYNTH_FLOAT_PARAM(time, 0, 0.33f) // seconds
+	SYNTH_FLOAT_PARAM(feedback, 1, 0.4f)
+	SYNTH_FLOAT_PARAM(mix, 2, 0.35f)
+protected:
+	static void _bind_methods();
+};
+
+class SynthReverb : public SynthModule {
+	GDCLASS(SynthReverb, SynthModule)
+	SYNTH_FLOAT_PARAM(room, 0, 0.6f)
+	SYNTH_FLOAT_PARAM(damp, 1, 0.5f)
+	SYNTH_FLOAT_PARAM(mix, 2, 0.3f)
+protected:
+	static void _bind_methods();
+};
+
 class SynthArpeggiator : public SynthModule {
 	GDCLASS(SynthArpeggiator, SynthModule)
 	SYNTH_INT_PARAM(division, 0, 4) // steps per beat (4 = 16th notes)

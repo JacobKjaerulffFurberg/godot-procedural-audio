@@ -2,6 +2,7 @@
 #define SYNTH_ENGINE_STATE_H
 
 #include "command_queue.h"
+#include "graph_module.h"
 
 namespace synth {
 
@@ -12,6 +13,7 @@ namespace synth {
 struct EngineState {
 	CommandQueue<1024> commands;       // main -> audio
 	RingBuffer<Event, 1024> events;    // audio -> main
+	ScopeRing scope;                   // audio -> main (oscilloscope samples)
 };
 
 } // namespace synth

@@ -12,6 +12,11 @@ static inline float midi_to_freq(int midi) {
 	return 440.0f * std::exp2((static_cast<float>(midi) - 69.0f) / 12.0f);
 }
 
+// Master-section modules run in the post-mix graph, not the per-voice graph.
+static inline bool is_master_type(int t) {
+	return t == MOD_MASTER_IN || t == MOD_DELAY || t == MOD_REVERB || t == MOD_MASTER_OUT || t == MOD_SCOPE;
+}
+
 SynthPlayback::SynthPlayback() {
 	globals[G_MASTER_GAIN] = 0.25f;
 	globals[G_DELAY_TIME] = 0.33f;
@@ -29,6 +34,8 @@ SynthPlayback::~SynthPlayback() {
 		delete g;
 	}
 	graphs.clear();
+	delete master_graph;
+	master_graph = nullptr;
 }
 
 void SynthPlayback::_start(double p_from_pos) {
@@ -44,11 +51,11 @@ void SynthPlayback::_start(double p_from_pos) {
 		graphs[i]->build(patch, sample_rate, MAX_BLOCK);
 	}
 
-	delay.prepare(sample_rate, 2.0f);
-	reverb.prepare(sample_rate);
+	delete master_graph;
+	master_graph = new VoiceGraph();
+	master_graph->build(master_patch, sample_rate, MAX_BLOCK);
+
 	mix_buf.assign(MAX_BLOCK, 0.0f);
-	fx_l.assign(MAX_BLOCK, 0.0f);
-	fx_r.assign(MAX_BLOCK, 0.0f);
 
 	recompute_routing();
 	position = p_from_pos;
@@ -235,31 +242,55 @@ void SynthPlayback::drain_commands() {
 	Command cmd;
 	while (state->commands.pop(cmd)) {
 		switch (cmd.type) {
-			case Command::ADD_MODULE:
-				patch.add_module(cmd.a, static_cast<int>(cmd.b));
-				if (static_cast<int>(cmd.b) == MOD_SEQUENCER) {
-					seqs[cmd.a] = Sequencer();
-				} else if (static_cast<int>(cmd.b) == MOD_MIDI_ARP) {
-					arps[cmd.a] = Arpeggiator();
+			case Command::ADD_MODULE: {
+				const int type = static_cast<int>(cmd.b);
+				if (is_master_type(type)) {
+					master_patch.add_module(cmd.a, type);
+					need_master_rebuild = true;
+				} else {
+					patch.add_module(cmd.a, type);
+					if (type == MOD_SEQUENCER) {
+						seqs[cmd.a] = Sequencer();
+					} else if (type == MOD_MIDI_ARP) {
+						arps[cmd.a] = Arpeggiator();
+					}
+					need_rebuild = true;
 				}
-				need_rebuild = true;
-				break;
+			} break;
 			case Command::REMOVE_MODULE:
-				patch.remove_module(cmd.a);
-				seqs.erase(cmd.a);
-				arps.erase(cmd.a);
-				need_rebuild = true;
+				if (patch.find(cmd.a)) {
+					patch.remove_module(cmd.a);
+					seqs.erase(cmd.a);
+					arps.erase(cmd.a);
+					need_rebuild = true;
+				} else if (master_patch.find(cmd.a)) {
+					master_patch.remove_module(cmd.a);
+					need_master_rebuild = true;
+				}
 				break;
 			case Command::CONNECT:
-				patch.connect(cmd.a, static_cast<int>(cmd.b), cmd.c, static_cast<int>(cmd.d));
-				need_reroute = true;
+				if (master_patch.find(cmd.a)) {
+					master_patch.connect(cmd.a, static_cast<int>(cmd.b), cmd.c, static_cast<int>(cmd.d));
+					need_master_reroute = true;
+				} else {
+					patch.connect(cmd.a, static_cast<int>(cmd.b), cmd.c, static_cast<int>(cmd.d));
+					need_reroute = true;
+				}
 				break;
 			case Command::DISCONNECT:
-				patch.disconnect(cmd.a, static_cast<int>(cmd.b), cmd.c, static_cast<int>(cmd.d));
-				need_reroute = true;
+				if (master_patch.find(cmd.a)) {
+					master_patch.disconnect(cmd.a, static_cast<int>(cmd.b), cmd.c, static_cast<int>(cmd.d));
+					need_master_reroute = true;
+				} else {
+					patch.disconnect(cmd.a, static_cast<int>(cmd.b), cmd.c, static_cast<int>(cmd.d));
+					need_reroute = true;
+				}
 				break;
 			case Command::SET_PARAM: {
 				ModuleSpec *spec = patch.find(cmd.a);
+				if (!spec) {
+					spec = master_patch.find(cmd.a);
+				}
 				if (spec && cmd.b < static_cast<uint32_t>(MAX_PARAMS)) {
 					spec->params[cmd.b] = cmd.value;
 					if (spec->type == MOD_MIDI_TRANSPOSE) {
@@ -300,9 +331,12 @@ void SynthPlayback::drain_commands() {
 			case Command::CLEAR_PATCH:
 				patch.modules.clear();
 				patch.connections.clear();
+				master_patch.modules.clear();
+				master_patch.connections.clear();
 				seqs.clear();
 				arps.clear();
 				need_rebuild = true;
+				need_master_rebuild = true;
 				break;
 			case Command::SEQ_PLAY:
 				seq_playing = cmd.value > 0.5f;
@@ -376,6 +410,14 @@ int32_t SynthPlayback::_mix(AudioFrame *p_buffer, float p_rate_scale, int32_t p_
 		need_reroute = false;
 		recompute_routing();
 	}
+	if (need_master_rebuild) {
+		master_graph->build(master_patch, sample_rate, MAX_BLOCK);
+		need_master_rebuild = false;
+		need_master_reroute = false;
+	} else if (need_master_reroute) {
+		master_graph->relink(master_patch);
+		need_master_reroute = false;
+	}
 
 	if (!playing) {
 		for (int32_t i = 0; i < p_frames; ++i) {
@@ -384,14 +426,6 @@ int32_t SynthPlayback::_mix(AudioFrame *p_buffer, float p_rate_scale, int32_t p_
 		}
 		return p_frames;
 	}
-
-	delay.set_time(globals[G_DELAY_TIME]);
-	delay.set_feedback(globals[G_DELAY_FEEDBACK]);
-	delay.set_mix(globals[G_DELAY_MIX]);
-	reverb.set_room(globals[G_REVERB_ROOM]);
-	reverb.set_damp(globals[G_REVERB_DAMP]);
-	reverb.set_width(globals[G_REVERB_WIDTH]);
-	reverb.set_mix(globals[G_REVERB_MIX]);
 
 	const float silence_thresh = 1e-4f;
 	const int silence_limit = static_cast<int>(sample_rate * 0.25);
@@ -594,15 +628,26 @@ int32_t SynthPlayback::_mix(AudioFrame *p_buffer, float p_rate_scale, int32_t p_
 			}
 		}
 
-		// Global FX: mono mix -> stereo ping-pong delay -> reverb.
-		delay.process_block(mix_buf.data(), fx_l.data(), fx_r.data(), n);
-		reverb.process_block(fx_l.data(), fx_r.data(), n);
+		// Master FX section: run the master graph once on the summed mix.
+		const float *final_buf = mix_buf.data();
+		VoiceContext mctx;
+		mctx.sr = sample_rate;
+		mctx.master_in = mix_buf.data();
+		if (state) {
+			mctx.scope = &state->scope;
+		}
+		master_graph->process(n, mctx);
+		const float *mo = master_graph->output();
+		if (mo) {
+			final_buf = mo;
+		}
 
 		const float target_gain = globals[G_MASTER_GAIN];
 		for (int i = 0; i < n; ++i) {
 			gain += (target_gain - gain) * 0.002f;
-			p_buffer[offset + i].left = fx_l[i] * gain;
-			p_buffer[offset + i].right = fx_r[i] * gain;
+			const float s = final_buf[i] * gain;
+			p_buffer[offset + i].left = s;
+			p_buffer[offset + i].right = s;
 		}
 
 		if (seq_playing) {

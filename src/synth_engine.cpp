@@ -29,6 +29,11 @@ void SynthEngine::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_mixer", "id"), &SynthEngine::add_mixer);
 	ClassDB::bind_method(D_METHOD("add_transpose", "id"), &SynthEngine::add_transpose);
 	ClassDB::bind_method(D_METHOD("add_arpeggiator", "id"), &SynthEngine::add_arpeggiator);
+	ClassDB::bind_method(D_METHOD("add_delay", "id"), &SynthEngine::add_delay);
+	ClassDB::bind_method(D_METHOD("add_reverb", "id"), &SynthEngine::add_reverb);
+	ClassDB::bind_method(D_METHOD("add_master_in", "id"), &SynthEngine::add_master_in);
+	ClassDB::bind_method(D_METHOD("add_master_out", "id"), &SynthEngine::add_master_out);
+	ClassDB::bind_method(D_METHOD("add_scope", "id"), &SynthEngine::add_scope);
 	ClassDB::bind_method(D_METHOD("add_keyboard", "id"), &SynthEngine::add_keyboard);
 	ClassDB::bind_method(D_METHOD("add_sequencer", "id"), &SynthEngine::add_sequencer);
 	ClassDB::bind_method(D_METHOD("add_voices", "id"), &SynthEngine::add_voices);
@@ -43,6 +48,7 @@ void SynthEngine::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("seq_play", "playing"), &SynthEngine::seq_play);
 	ClassDB::bind_method(D_METHOD("seq_enable", "enabled"), &SynthEngine::seq_enable);
 	ClassDB::bind_method(D_METHOD("poll_events"), &SynthEngine::poll_events);
+	ClassDB::bind_method(D_METHOD("get_scope"), &SynthEngine::get_scope);
 	ClassDB::bind_method(D_METHOD("version"), &SynthEngine::version);
 
 	ADD_SIGNAL(MethodInfo("sequencer_step",
@@ -59,6 +65,18 @@ void SynthEngine::poll_events() {
 					static_cast<int>(ev.step), static_cast<int>(ev.note));
 		}
 	}
+}
+
+PackedFloat32Array SynthEngine::get_scope() const {
+	const int N = 512;
+	PackedFloat32Array out;
+	out.resize(N);
+	const uint32_t w = state->scope.write.load(std::memory_order_relaxed);
+	const uint32_t start = w - static_cast<uint32_t>(N);
+	for (int i = 0; i < N; ++i) {
+		out.set(i, state->scope.buf[(start + static_cast<uint32_t>(i)) & (synth::ScopeRing::SIZE - 1)]);
+	}
+	return out;
 }
 
 SynthEngine::SynthEngine() {
@@ -91,6 +109,8 @@ Ref<SynthModule> SynthEngine::make_handle(int id, int type) {
 		case synth::MOD_MIXER: return make_typed<SynthMixer>(state, id, type);
 		case synth::MOD_MIDI_TRANSPOSE: return make_typed<SynthMidiTranspose>(state, id, type);
 		case synth::MOD_MIDI_ARP: return make_typed<SynthArpeggiator>(state, id, type);
+		case synth::MOD_DELAY: return make_typed<SynthDelay>(state, id, type);
+		case synth::MOD_REVERB: return make_typed<SynthReverb>(state, id, type);
 		case synth::MOD_SEQUENCER: return make_typed<SynthSequencer>(state, id, type);
 		default: return make_typed<SynthModule>(state, id, type);
 	}
@@ -117,6 +137,11 @@ SYNTH_FACTORY(add_vca, SynthVCA, synth::MOD_VCA)
 SYNTH_FACTORY(add_mixer, SynthMixer, synth::MOD_MIXER)
 SYNTH_FACTORY(add_transpose, SynthMidiTranspose, synth::MOD_MIDI_TRANSPOSE)
 SYNTH_FACTORY(add_arpeggiator, SynthArpeggiator, synth::MOD_MIDI_ARP)
+SYNTH_FACTORY(add_delay, SynthDelay, synth::MOD_DELAY)
+SYNTH_FACTORY(add_reverb, SynthReverb, synth::MOD_REVERB)
+SYNTH_FACTORY(add_master_in, SynthModule, synth::MOD_MASTER_IN)
+SYNTH_FACTORY(add_master_out, SynthModule, synth::MOD_MASTER_OUT)
+SYNTH_FACTORY(add_scope, SynthModule, synth::MOD_SCOPE)
 SYNTH_FACTORY(add_keyboard, SynthModule, synth::MOD_KEYBOARD)
 SYNTH_FACTORY(add_sequencer, SynthSequencer, synth::MOD_SEQUENCER)
 SYNTH_FACTORY(add_voices, SynthModule, synth::MOD_VOICES)

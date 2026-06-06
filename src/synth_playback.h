@@ -152,8 +152,10 @@ private:
 
 	std::shared_ptr<synth::EngineState> state;
 
-	synth::Patch patch;
+	synth::Patch patch;              // per-voice graph
+	synth::Patch master_patch;       // post-mix master graph (Delay/Reverb)
 	std::vector<synth::VoiceGraph *> graphs;
+	synth::VoiceGraph *master_graph = nullptr;
 	std::vector<Slot> slots;
 	std::unordered_map<uint32_t, Sequencer> seqs; // keyed by MOD_SEQUENCER module id
 	std::unordered_map<uint32_t, Arpeggiator> arps; // keyed by MOD_MIDI_ARP module id
@@ -162,14 +164,12 @@ private:
 
 	float globals[synth::G_COUNT];
 
-	synth::StereoDelay delay;
-	synth::Freeverb reverb;
 	std::vector<float> mix_buf;
-	std::vector<float> fx_l;
-	std::vector<float> fx_r;
 
 	bool need_rebuild = false;
 	bool need_reroute = false;
+	bool need_master_rebuild = false;
+	bool need_master_reroute = false;
 	bool master_enabled = true; // per-synth master gate (the "armed" toggle)
 	bool kbd_routed = false;    // a Keyboard module is patched into a Voices module
 	int kbd_transpose = 0;      // semitone offset along Keyboard's MIDI path

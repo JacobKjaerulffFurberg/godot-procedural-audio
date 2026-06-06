@@ -26,6 +26,8 @@ void initialize_synth_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(SynthMixer);
 	GDREGISTER_CLASS(SynthMidiTranspose);
 	GDREGISTER_CLASS(SynthArpeggiator);
+	GDREGISTER_CLASS(SynthDelay);
+	GDREGISTER_CLASS(SynthReverb);
 	GDREGISTER_CLASS(SynthSequencer);
 	GDREGISTER_CLASS(SynthPlayback);
 	GDREGISTER_CLASS(SynthEngine);

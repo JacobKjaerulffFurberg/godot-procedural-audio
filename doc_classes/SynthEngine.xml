@@ -72,6 +72,31 @@
 			<param index="0" name="id" type="int" />
 			<description>Adds a MIDI arpeggiator and returns its typed handle.</description>
 		</method>
+		<method name="add_delay">
+			<return type="SynthDelay" />
+			<param index="0" name="id" type="int" />
+			<description>Adds a master-section delay and returns its typed handle.</description>
+		</method>
+		<method name="add_reverb">
+			<return type="SynthReverb" />
+			<param index="0" name="id" type="int" />
+			<description>Adds a master-section reverb and returns its typed handle.</description>
+		</method>
+		<method name="add_master_in">
+			<return type="SynthModule" />
+			<param index="0" name="id" type="int" />
+			<description>Adds the master-section input node (the summed voice mix) and returns its handle.</description>
+		</method>
+		<method name="add_master_out">
+			<return type="SynthModule" />
+			<param index="0" name="id" type="int" />
+			<description>Adds the master-section output node (final output) and returns its handle.</description>
+		</method>
+		<method name="add_scope">
+			<return type="SynthModule" />
+			<param index="0" name="id" type="int" />
+			<description>Adds an oscilloscope node (audio passthrough that captures samples) and returns its handle. Read the captured window with [method get_scope].</description>
+		</method>
 		<method name="add_keyboard">
 			<return type="SynthModule" />
 			<param index="0" name="id" type="int" />
@@ -145,7 +170,7 @@
 			<param index="0" name="id" type="int" />
 			<param index="1" name="value" type="float" />
 			<description>
-				Sets a global parameter. [param id]: 0 master gain, 1 delay time, 2 delay feedback, 3 delay mix, 4 reverb room, 5 reverb damp, 6 reverb width, 7 reverb mix, 8 global BPM (tempo for all sequencers and arpeggiators).
+				Sets a global parameter. [param id]: 0 master gain, 8 global BPM (tempo for all sequencers and arpeggiators). Ids 1-7 are legacy global FX and unused — delay and reverb are now master-section modules ([method add_delay], [method add_reverb]).
 			</description>
 		</method>
 		<method name="seq_play">
@@ -166,6 +191,12 @@
 			<return type="void" />
 			<description>
 				Drains pending audio-thread events on the main thread, emitting [signal sequencer_step] for each. Call once per frame (for example from [code]_process[/code]).
+			</description>
+		</method>
+		<method name="get_scope" qualifiers="const">
+			<return type="PackedFloat32Array" />
+			<description>
+				Returns the most recent window of samples (oldest first) captured by a Scope module in the patch, for drawing an oscilloscope. Returns zeros if there is no Scope.
 			</description>
 		</method>
 		<method name="version" qualifiers="const">

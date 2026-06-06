@@ -5,6 +5,7 @@
 
 #include <godot_cpp/classes/audio_stream.hpp>
 #include <godot_cpp/classes/audio_stream_playback.hpp>
+#include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/string.hpp>
 
 #include "dsp/engine_state.h"
@@ -44,6 +45,11 @@ public:
 	Ref<SynthMixer> add_mixer(int id);
 	Ref<SynthMidiTranspose> add_transpose(int id);
 	Ref<SynthArpeggiator> add_arpeggiator(int id);
+	Ref<SynthDelay> add_delay(int id);
+	Ref<SynthReverb> add_reverb(int id);
+	Ref<SynthModule> add_master_in(int id);
+	Ref<SynthModule> add_master_out(int id);
+	Ref<SynthModule> add_scope(int id);
 	Ref<SynthModule> add_keyboard(int id);
 	Ref<SynthSequencer> add_sequencer(int id);
 	Ref<SynthModule> add_voices(int id);
@@ -67,6 +73,10 @@ public:
 	// Drain audio-thread events on the main thread, emitting "sequencer_step".
 	// Call once per frame (from _process).
 	void poll_events();
+
+	// Latest oscilloscope samples (the most recent window captured by a Scope
+	// module), oldest-first. Empty-ish (zeros) if there's no Scope in the patch.
+	PackedFloat32Array get_scope() const;
 
 	String version() const;
 

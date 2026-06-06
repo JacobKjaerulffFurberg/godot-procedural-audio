@@ -1,9 +1,23 @@
 #ifndef SYNTH_GRAPH_MODULE_H
 #define SYNTH_GRAPH_MODULE_H
 
+#include <atomic>
 #include <vector>
 
 namespace synth {
+
+// Lock-free ring the oscilloscope writes into (audio thread) and GDScript reads
+// (main thread) for display. Tearing is fine — it's just a visualization.
+struct ScopeRing {
+	static const int SIZE = 1024; // power of two
+	float buf[SIZE];
+	std::atomic<uint32_t> write{ 0 };
+	ScopeRing() {
+		for (int i = 0; i < SIZE; ++i) {
+			buf[i] = 0.0f;
+		}
+	}
+};
 
 // Module type ids. MUST stay in sync with the catalog in patcher.gd.
 enum ModuleType {
@@ -22,7 +36,13 @@ enum ModuleType {
 	MOD_VOICES = 11,    // in: MIDI ; out: pitch, gate, vel (the voice boundary)
 	MOD_MIDI_TRANSPOSE = 12, // in: MIDI ; out: MIDI ; param[0] = semitones
 	MOD_MIDI_ARP = 13,       // in: MIDI ; out: MIDI ; arpeggiates held notes
-	MOD_TYPE_COUNT = 14
+	// Master-section modules (run once on the summed voices, not per-voice).
+	MOD_MASTER_IN = 14,  // out: audio = the summed voice mix
+	MOD_DELAY = 15,      // in: audio ; out: audio (time, feedback, mix)
+	MOD_REVERB = 16,     // in: audio ; out: audio (room, damp, mix)
+	MOD_MASTER_OUT = 17, // in: audio = the final output
+	MOD_SCOPE = 18,      // in: audio ; out: audio (passthrough) ; captures for display
+	MOD_TYPE_COUNT = 19
 };
 
 // Global (post-mix) parameter ids. MUST stay in sync with patcher.gd.
@@ -53,8 +73,12 @@ inline int module_param_names(int type, const char *const *&names) {
 	static const char *mixer[] = { "a", "b", "c", "d" };
 	static const char *transpose[] = { "semitones" };
 	static const char *arp[] = { "division", "mode", "octaves", "gate" };
+	static const char *delay[] = { "time", "feedback", "mix" };
+	static const char *reverb[] = { "room", "damp", "mix" };
 	switch (type) {
 		case MOD_MIDI_ARP: names = arp; return 4;
+		case MOD_DELAY: names = delay; return 3;
+		case MOD_REVERB: names = reverb; return 3;
 		case MOD_OSC: names = osc; return 3;
 		case MOD_FILTER: names = filter; return 3;
 		case MOD_ADSR: names = adsr; return 6;
@@ -72,6 +96,8 @@ struct VoiceContext {
 	float pitch_hz = 440.0f;
 	float gate = 0.0f;
 	float velocity = 1.0f;
+	const float *master_in = nullptr; // summed voice mix (master graph only)
+	ScopeRing *scope = nullptr;       // set on the master graph so a Scope can capture
 };
 
 // Base class for every node in the patch graph. The graph owns the input

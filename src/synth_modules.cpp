@@ -45,6 +45,18 @@ void SynthMidiTranspose::_bind_methods() {
 	SYNTH_BIND_INT(SynthMidiTranspose, semitones);
 }
 
+void SynthDelay::_bind_methods() {
+	SYNTH_BIND_FLOAT(SynthDelay, time);
+	SYNTH_BIND_FLOAT(SynthDelay, feedback);
+	SYNTH_BIND_FLOAT(SynthDelay, mix);
+}
+
+void SynthReverb::_bind_methods() {
+	SYNTH_BIND_FLOAT(SynthReverb, room);
+	SYNTH_BIND_FLOAT(SynthReverb, damp);
+	SYNTH_BIND_FLOAT(SynthReverb, mix);
+}
+
 void SynthArpeggiator::_bind_methods() {
 	SYNTH_BIND_INT(SynthArpeggiator, division);
 	SYNTH_BIND_INT(SynthArpeggiator, mode);

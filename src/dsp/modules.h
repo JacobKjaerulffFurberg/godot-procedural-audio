@@ -1,8 +1,10 @@
 #ifndef SYNTH_MODULES_H
 #define SYNTH_MODULES_H
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 #include "adsr.h"
 #include "filter.h"
@@ -10,6 +12,7 @@
 #include "lfo.h"
 #include "noise.h"
 #include "oscillator.h"
+#include "reverb.h"
 
 namespace synth {
 
@@ -183,6 +186,125 @@ public:
 	void process(int, const VoiceContext &) override {}
 };
 
+// --- MasterIn: emits the summed voice mix (master graph only) -----------------
+class MasterInModule : public GraphModule {
+public:
+	void process(int n, const VoiceContext &ctx) override {
+		if (ctx.master_in) {
+			for (int i = 0; i < n; ++i) {
+				out_[0][i] = ctx.master_in[i];
+			}
+		} else {
+			for (int i = 0; i < n; ++i) {
+				out_[0][i] = 0.0f;
+			}
+		}
+	}
+};
+
+// --- MasterOut: graph reads in_[0] as the final output ------------------------
+class MasterOutModule : public GraphModule {
+public:
+	void process(int, const VoiceContext &) override {}
+};
+
+// --- Scope: passes audio through and captures it for the UI oscilloscope -------
+class ScopeModule : public GraphModule {
+public:
+	void process(int n, const VoiceContext &ctx) override {
+		const float *in = in_[0].data();
+		for (int i = 0; i < n; ++i) {
+			out_[0][i] = in[i];
+		}
+		if (ctx.scope) {
+			uint32_t w = ctx.scope->write.load(std::memory_order_relaxed);
+			for (int i = 0; i < n; ++i) {
+				ctx.scope->buf[(w + i) & (ScopeRing::SIZE - 1)] = in[i];
+			}
+			ctx.scope->write.store(w + static_cast<uint32_t>(n), std::memory_order_relaxed);
+		}
+	}
+};
+
+// --- Delay: mono delay line with damped feedback. params [time, feedback, mix] -
+class DelayModule : public GraphModule {
+public:
+	void prepare(double sr) override {
+		sr_ = sr;
+		int max = static_cast<int>(sr * 2.0) + 4;
+		buf_.assign(max, 0.0f);
+		wpos_ = 0;
+		damp_ = 0.0f;
+	}
+	void reset() override {
+		std::fill(buf_.begin(), buf_.end(), 0.0f);
+		damp_ = 0.0f;
+		wpos_ = 0;
+	}
+	void process(int n, const VoiceContext &) override {
+		const float mix = params_[2];
+		const float fb = params_[1];
+		const int size = static_cast<int>(buf_.size());
+		int d = static_cast<int>(params_[0] * sr_);
+		if (d < 1) {
+			d = 1;
+		} else if (d >= size) {
+			d = size - 1;
+		}
+		const float a = 1.0f - 0.27f; // fixed high-freq damping in feedback
+		const float *in = in_[0].data();
+		for (int i = 0; i < n; ++i) {
+			int r = wpos_ - d;
+			if (r < 0) {
+				r += size;
+			}
+			const float dl = buf_[r];
+			damp_ += (dl - damp_) * a;
+			buf_[wpos_] = in[i] + damp_ * fb;
+			out_[0][i] = in[i] * (1.0f - mix) + dl * mix;
+			if (++wpos_ >= size) {
+				wpos_ = 0;
+			}
+		}
+	}
+
+private:
+	double sr_ = 48000.0;
+	std::vector<float> buf_;
+	int wpos_ = 0;
+	float damp_ = 0.0f;
+};
+
+// --- Reverb: Freeverb fed mono, summed back to mono. params [room, damp, mix] --
+class ReverbModule : public GraphModule {
+public:
+	void prepare(double sr) override {
+		rv_.prepare(sr);
+		l_.assign(2048, 0.0f);
+		r_.assign(2048, 0.0f);
+	}
+	void process(int n, const VoiceContext &) override {
+		rv_.set_room(params_[0]);
+		rv_.set_damp(params_[1]);
+		rv_.set_width(1.0f);
+		rv_.set_mix(params_[2]);
+		const float *in = in_[0].data();
+		for (int i = 0; i < n; ++i) {
+			l_[i] = in[i];
+			r_[i] = in[i];
+		}
+		rv_.process_block(l_.data(), r_.data(), n);
+		for (int i = 0; i < n; ++i) {
+			out_[0][i] = (l_[i] + r_[i]) * 0.5f;
+		}
+	}
+
+private:
+	Freeverb rv_;
+	std::vector<float> l_;
+	std::vector<float> r_;
+};
+
 // --- Voices: the voice boundary. Has a MIDI input (used only by the engine's
 // routing scan, ignored here) and emits this voice's pitch/gate/velocity. ------
 class VoicesModule : public GraphModule {
@@ -212,6 +334,11 @@ inline GraphModule *make_module(int type, int max_block) {
 		case MOD_MIXER: m = new MixerModule(); nin = 4; nout = 1; break;
 		case MOD_OUTPUT: m = new OutputModule(); nin = 1; nout = 0; break;
 		case MOD_VOICES: m = new VoicesModule(); nin = 1; nout = 3; break;
+		case MOD_MASTER_IN: m = new MasterInModule(); nin = 0; nout = 1; break;
+		case MOD_DELAY: m = new DelayModule(); nin = 1; nout = 1; break;
+		case MOD_REVERB: m = new ReverbModule(); nin = 1; nout = 1; break;
+		case MOD_MASTER_OUT: m = new MasterOutModule(); nin = 1; nout = 0; break;
+		case MOD_SCOPE: m = new ScopeModule(); nin = 1; nout = 1; break;
 		// Control/MIDI modules are singletons handled by the engine, not the voice graph.
 		case MOD_KEYBOARD: return nullptr;
 		case MOD_SEQUENCER: return nullptr;

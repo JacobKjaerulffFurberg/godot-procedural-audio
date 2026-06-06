@@ -11,7 +11,7 @@ signal sequencer_step(synth_name, seq_id, step, note)
 # patch to data and rebuilds the new one.
 #
 # Module types — MUST match ModuleType in src/dsp/graph_module.h
-enum { T_NOTE, T_OSC, T_NOISE, T_FILTER, T_ADSR, T_LFO, T_VCA, T_MIXER, T_OUTPUT, T_KEYBOARD, T_SEQUENCER, T_VOICES, T_MIDI_TRANSPOSE, T_MIDI_ARP }
+enum { T_NOTE, T_OSC, T_NOISE, T_FILTER, T_ADSR, T_LFO, T_VCA, T_MIXER, T_OUTPUT, T_KEYBOARD, T_SEQUENCER, T_VOICES, T_MIDI_TRANSPOSE, T_MIDI_ARP, T_MASTER_IN, T_DELAY, T_REVERB, T_MASTER_OUT, T_SCOPE }
 
 # Global ids — MUST match GlobalId in src/dsp/graph_module.h
 const G_MASTER_GAIN := 0
@@ -61,6 +61,18 @@ var CATALOG := {
 				   {"n": "mode", "min": 0, "max": 3, "step": 1, "def": 0},
 				   {"n": "octaves", "min": 1, "max": 4, "step": 1, "def": 1},
 				   {"n": "gate", "min": 0.05, "max": 1.0, "def": 0.5}]},
+	# Master FX section (runs once on the summed voices; tails ring out).
+	T_MASTER_IN: {"name": "Master In", "ins": [], "in_t": [], "outs": ["out"], "out_t": [0], "params": []},
+	T_DELAY: {"name": "Delay", "ins": ["in"], "in_t": [0], "outs": ["out"], "out_t": [0],
+		"params": [{"n": "time", "min": 0.02, "max": 1.5, "def": 0.33},
+				   {"n": "feedback", "min": 0.0, "max": 0.95, "def": 0.4},
+				   {"n": "mix", "min": 0.0, "max": 1.0, "def": 0.35}]},
+	T_REVERB: {"name": "Reverb", "ins": ["in"], "in_t": [0], "outs": ["out"], "out_t": [0],
+		"params": [{"n": "room", "min": 0.0, "max": 1.0, "def": 0.6},
+				   {"n": "damp", "min": 0.0, "max": 1.0, "def": 0.5},
+				   {"n": "mix", "min": 0.0, "max": 1.0, "def": 0.3}]},
+	T_MASTER_OUT: {"name": "Master Out", "ins": ["in"], "in_t": [0], "outs": [], "out_t": [], "params": []},
+	T_SCOPE: {"name": "Scope", "ins": ["in"], "in_t": [0], "outs": ["out"], "out_t": [0], "params": []},
 }
 
 const KEYMAP := {
@@ -79,8 +91,7 @@ var next_id := 1
 var graph: GraphEdit
 var synth_list: HBoxContainer
 var master_slider: HSlider
-var reverb_slider: HSlider
-var delay_slider: HSlider
+var scope_display: ScopeDisplay
 var save_dialog: FileDialog
 var load_dialog: FileDialog
 
@@ -135,12 +146,14 @@ func _build_ui() -> void:
 	var bar := HBoxContainer.new()
 	vbox.add_child(bar)
 	var al := Label.new(); al.text = "Add:"; bar.add_child(al)
-	for t in [T_KEYBOARD, T_SEQUENCER, T_MIDI_TRANSPOSE, T_MIDI_ARP, T_VOICES, T_OSC, T_NOISE, T_FILTER, T_ADSR, T_LFO, T_VCA, T_MIXER, T_OUTPUT]:
+	for t in [T_KEYBOARD, T_SEQUENCER, T_MIDI_TRANSPOSE, T_MIDI_ARP, T_VOICES, T_OSC, T_NOISE, T_FILTER, T_ADSR, T_LFO, T_VCA, T_MIXER, T_OUTPUT, T_MASTER_IN, T_DELAY, T_REVERB, T_MASTER_OUT, T_SCOPE]:
 		_btn(bar, CATALOG[t]["name"], _on_add_button.bind(t))
 	bar.add_child(VSeparator.new())
 	master_slider = _global_slider(bar, "master", G_MASTER_GAIN, 0.0, 0.6)
-	reverb_slider = _global_slider(bar, "reverb", G_REVERB_MIX, 0.0, 1.0)
-	delay_slider = _global_slider(bar, "delay", G_DELAY_MIX, 0.0, 1.0)
+	bar.add_child(VSeparator.new())
+	scope_display = ScopeDisplay.new()
+	scope_display.custom_minimum_size = Vector2(220, 48)
+	bar.add_child(scope_display)
 
 	graph = GraphEdit.new()
 	graph.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -247,8 +260,8 @@ func _defaults(type: int) -> Array:
 
 func _default_patch_data() -> Dictionary:
 	return {
-		"next_id": 9,
-		"globals": [[G_MASTER_GAIN, 0.25], [G_DELAY_MIX, 0.0], [G_REVERB_MIX, 0.18]],
+		"next_id": 13,
+		"globals": [[G_MASTER_GAIN, 0.25]],
 		"modules": [
 			{"id": 1, "type": T_KEYBOARD, "pos": [40, 80], "params": []},
 			{"id": 2, "type": T_SEQUENCER, "pos": [40, 240], "params": [], "seq": _default_seq()},
@@ -258,6 +271,11 @@ func _default_patch_data() -> Dictionary:
 			{"id": 6, "type": T_FILTER, "pos": [710, 90], "params": _defaults(T_FILTER)},
 			{"id": 7, "type": T_VCA, "pos": [950, 160], "params": _defaults(T_VCA)},
 			{"id": 8, "type": T_OUTPUT, "pos": [1170, 180], "params": []},
+			# Master FX section (post-mix; tails ring out).
+			{"id": 9, "type": T_MASTER_IN, "pos": [400, 520], "params": []},
+			{"id": 10, "type": T_REVERB, "pos": [620, 520], "params": _defaults(T_REVERB)},
+			{"id": 12, "type": T_SCOPE, "pos": [860, 520], "params": []},
+			{"id": 11, "type": T_MASTER_OUT, "pos": [1080, 520], "params": []},
 		],
 		"connections": [
 			[1, 0, 3, 0], # Keyboard.midi  -> Voices.midi
@@ -268,6 +286,9 @@ func _default_patch_data() -> Dictionary:
 			[6, 0, 7, 0], # Filter -> VCA
 			[5, 0, 7, 1], # ADSR -> VCA.cv
 			[7, 0, 8, 0], # VCA -> Output
+			[9, 0, 10, 0], # MasterIn -> Reverb
+			[10, 0, 12, 0], # Reverb -> Scope
+			[12, 0, 11, 0], # Scope -> MasterOut
 		],
 	}
 
@@ -308,7 +329,7 @@ func _capture_patch() -> Dictionary:
 		conns.append([_id(c["from_node"]), int(c["from_port"]), _id(c["to_node"]), int(c["to_port"])])
 	return {
 		"next_id": next_id,
-		"globals": [[G_MASTER_GAIN, master_slider.value], [G_DELAY_MIX, delay_slider.value], [G_REVERB_MIX, reverb_slider.value]],
+		"globals": [[G_MASTER_GAIN, master_slider.value]],
 		"modules": modules,
 		"connections": conns,
 	}
@@ -327,8 +348,6 @@ func _build_ui_from_data(d: Dictionary) -> void:
 	for g in d["globals"]:
 		match int(g[0]):
 			G_MASTER_GAIN: master_slider.set_value_no_signal(float(g[1]))
-			G_DELAY_MIX: delay_slider.set_value_no_signal(float(g[1]))
-			G_REVERB_MIX: reverb_slider.set_value_no_signal(float(g[1]))
 
 # ================================================================== node factory
 func _make_node(type: int, id: int, pos: Vector2, params = null, seqdata = null) -> SynthModule:
@@ -549,6 +568,8 @@ func _toggle_transport() -> void:
 func _process(_delta: float) -> void:
 	for s in synths:
 		s.engine.poll_events()
+	if current >= 0 and scope_display:
+		scope_display.set_samples(engine().get_scope())
 
 func _connect_engine_signal(s: Synth) -> void:
 	var sname: String = s.synth_name
