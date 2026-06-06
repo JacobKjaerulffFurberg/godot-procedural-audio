@@ -18,6 +18,7 @@ public:
 	void set_frequency(float hz) { target_freq_ = hz; } // glides (portamento)
 	void reset_frequency(float hz) { freq_ = hz; target_freq_ = hz; } // snaps instantly
 	void set_waveform(int w) { waveform_ = w; }
+	void reset() { phase_ = 0.0; }
 
 	inline float process() {
 		// Smooth toward the target frequency (~ a few ms glide, removes zipper noise).

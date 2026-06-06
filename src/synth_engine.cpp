@@ -7,16 +7,21 @@
 using namespace godot;
 
 void SynthEngine::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("add_module", "id", "type"), &SynthEngine::add_module);
+	ClassDB::bind_method(D_METHOD("remove_module", "id"), &SynthEngine::remove_module);
+	ClassDB::bind_method(D_METHOD("connect_ports", "src_id", "src_port", "dst_id", "dst_port"), &SynthEngine::connect_ports);
+	ClassDB::bind_method(D_METHOD("disconnect_ports", "src_id", "src_port", "dst_id", "dst_port"), &SynthEngine::disconnect_ports);
+	ClassDB::bind_method(D_METHOD("set_module_param", "id", "param_index", "value"), &SynthEngine::set_module_param);
+	ClassDB::bind_method(D_METHOD("clear_patch"), &SynthEngine::clear_patch);
 	ClassDB::bind_method(D_METHOD("note_on", "midi", "velocity"), &SynthEngine::note_on, DEFVAL(1.0));
 	ClassDB::bind_method(D_METHOD("note_off", "midi"), &SynthEngine::note_off);
-	ClassDB::bind_method(D_METHOD("set_param", "id", "value"), &SynthEngine::set_param);
-	ClassDB::bind_method(D_METHOD("set_gain", "linear"), &SynthEngine::set_gain);
-	ClassDB::bind_method(D_METHOD("set_waveform", "waveform"), &SynthEngine::set_waveform);
+	ClassDB::bind_method(D_METHOD("set_global", "id", "value"), &SynthEngine::set_global);
+	ClassDB::bind_method(D_METHOD("seq_play", "playing"), &SynthEngine::seq_play);
+	ClassDB::bind_method(D_METHOD("seq_set_bpm", "bpm"), &SynthEngine::seq_set_bpm);
+	ClassDB::bind_method(D_METHOD("seq_set_gate", "gate"), &SynthEngine::seq_set_gate);
+	ClassDB::bind_method(D_METHOD("seq_set_step", "index", "on", "note"), &SynthEngine::seq_set_step);
+	ClassDB::bind_method(D_METHOD("seq_enable", "enabled"), &SynthEngine::seq_enable);
 	ClassDB::bind_method(D_METHOD("version"), &SynthEngine::version);
-
-	BIND_ENUM_CONSTANT(SINE);
-	BIND_ENUM_CONSTANT(SAW);
-	BIND_ENUM_CONSTANT(SQUARE);
 }
 
 SynthEngine::SynthEngine() {
@@ -26,45 +31,122 @@ SynthEngine::SynthEngine() {
 SynthEngine::~SynthEngine() {
 }
 
-void SynthEngine::note_on(int p_midi, float p_velocity) {
-	synth::Command cmd;
-	cmd.type = synth::Command::NOTE_ON;
-	cmd.target = static_cast<uint32_t>(p_midi);
-	cmd.value = p_velocity;
+void SynthEngine::push(const synth::Command &cmd) {
 	state->commands.push(cmd);
 }
 
-void SynthEngine::note_off(int p_midi) {
-	synth::Command cmd;
-	cmd.type = synth::Command::NOTE_OFF;
-	cmd.target = static_cast<uint32_t>(p_midi);
-	state->commands.push(cmd);
+void SynthEngine::add_module(int id, int type) {
+	synth::Command c;
+	c.type = synth::Command::ADD_MODULE;
+	c.a = static_cast<uint32_t>(id);
+	c.b = static_cast<uint32_t>(type);
+	push(c);
 }
 
-void SynthEngine::set_param(int p_id, float p_value) {
-	synth::Command cmd;
-	cmd.type = synth::Command::SET_PARAM;
-	cmd.target = static_cast<uint32_t>(p_id);
-	cmd.value = p_value;
-	state->commands.push(cmd);
+void SynthEngine::remove_module(int id) {
+	synth::Command c;
+	c.type = synth::Command::REMOVE_MODULE;
+	c.a = static_cast<uint32_t>(id);
+	push(c);
 }
 
-void SynthEngine::set_gain(float p_linear) {
-	synth::Command cmd;
-	cmd.type = synth::Command::SET_GAIN;
-	cmd.value = p_linear;
-	state->commands.push(cmd);
+void SynthEngine::connect_ports(int src_id, int src_port, int dst_id, int dst_port) {
+	synth::Command c;
+	c.type = synth::Command::CONNECT;
+	c.a = static_cast<uint32_t>(src_id);
+	c.b = static_cast<uint32_t>(src_port);
+	c.c = static_cast<uint32_t>(dst_id);
+	c.d = static_cast<uint32_t>(dst_port);
+	push(c);
 }
 
-void SynthEngine::set_waveform(int p_waveform) {
-	synth::Command cmd;
-	cmd.type = synth::Command::SET_WAVEFORM;
-	cmd.value = static_cast<float>(p_waveform);
-	state->commands.push(cmd);
+void SynthEngine::disconnect_ports(int src_id, int src_port, int dst_id, int dst_port) {
+	synth::Command c;
+	c.type = synth::Command::DISCONNECT;
+	c.a = static_cast<uint32_t>(src_id);
+	c.b = static_cast<uint32_t>(src_port);
+	c.c = static_cast<uint32_t>(dst_id);
+	c.d = static_cast<uint32_t>(dst_port);
+	push(c);
+}
+
+void SynthEngine::set_module_param(int id, int param_index, float value) {
+	synth::Command c;
+	c.type = synth::Command::SET_PARAM;
+	c.a = static_cast<uint32_t>(id);
+	c.b = static_cast<uint32_t>(param_index);
+	c.value = value;
+	push(c);
+}
+
+void SynthEngine::clear_patch() {
+	synth::Command c;
+	c.type = synth::Command::CLEAR_PATCH;
+	push(c);
+}
+
+void SynthEngine::note_on(int midi, float velocity) {
+	synth::Command c;
+	c.type = synth::Command::NOTE_ON;
+	c.a = static_cast<uint32_t>(midi);
+	c.value = velocity;
+	push(c);
+}
+
+void SynthEngine::note_off(int midi) {
+	synth::Command c;
+	c.type = synth::Command::NOTE_OFF;
+	c.a = static_cast<uint32_t>(midi);
+	push(c);
+}
+
+void SynthEngine::set_global(int id, float value) {
+	synth::Command c;
+	c.type = synth::Command::SET_GLOBAL;
+	c.a = static_cast<uint32_t>(id);
+	c.value = value;
+	push(c);
+}
+
+void SynthEngine::seq_play(bool playing) {
+	synth::Command c;
+	c.type = synth::Command::SEQ_PLAY;
+	c.value = playing ? 1.0f : 0.0f;
+	push(c);
+}
+
+void SynthEngine::seq_set_bpm(float bpm) {
+	synth::Command c;
+	c.type = synth::Command::SEQ_BPM;
+	c.value = bpm;
+	push(c);
+}
+
+void SynthEngine::seq_set_gate(float gate) {
+	synth::Command c;
+	c.type = synth::Command::SEQ_GATE;
+	c.value = gate;
+	push(c);
+}
+
+void SynthEngine::seq_set_step(int index, bool on, int note) {
+	synth::Command c;
+	c.type = synth::Command::SEQ_STEP;
+	c.a = static_cast<uint32_t>(index);
+	c.b = on ? 1u : 0u;
+	c.value = static_cast<float>(note);
+	push(c);
+}
+
+void SynthEngine::seq_enable(bool enabled) {
+	synth::Command c;
+	c.type = synth::Command::SEQ_ENABLE;
+	c.value = enabled ? 1.0f : 0.0f;
+	push(c);
 }
 
 String SynthEngine::version() const {
-	return "SynthEngine native module loaded (godot-cpp 4.5)";
+	return "SynthEngine modular graph engine (godot-cpp 4.5)";
 }
 
 Ref<AudioStreamPlayback> SynthEngine::_instantiate_playback() const {

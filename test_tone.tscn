@@ -1,6 +1,0 @@
-[gd_scene format=3 uid="uid://j0ibbma01hb"]
-
-[ext_resource type="Script" uid="uid://bea8orpn8a8fm" path="res://test_tone.gd" id="1"]
-
-[node name="TestTone" type="Node" unique_id=2024143874]
-script = ExtResource("1")

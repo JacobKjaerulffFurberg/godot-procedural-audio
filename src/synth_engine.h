@@ -11,15 +11,11 @@
 
 namespace godot {
 
-// Control-side object exposed to GDScript. Assign an instance to an
-// AudioStreamPlayer.stream and call play(); the methods below push commands to
-// the audio thread over a lock-free queue. It is an AudioStream so Godot's audio
-// server pulls audio from our SynthPlayback.
+// GDScript-facing control surface (an AudioStream). All methods just enqueue
+// lock-free commands consumed by SynthPlayback on the audio thread. The patch
+// (modules + connections) is authored here from the UI; the engine mirrors it.
 class SynthEngine : public AudioStream {
 	GDCLASS(SynthEngine, AudioStream)
-
-public:
-	enum Waveform { SINE = 0, SAW = 1, SQUARE = 2 };
 
 protected:
 	static void _bind_methods();
@@ -28,12 +24,25 @@ public:
 	SynthEngine();
 	~SynthEngine();
 
-	// Control API (callable from any thread; just enqueues).
-	void note_on(int p_midi, float p_velocity); // gate a polyphonic voice
-	void note_off(int p_midi);                   // release voices on that note
-	void set_param(int p_id, float p_value);     // p_id = ParamId (see params.h)
-	void set_gain(float p_linear);               // convenience -> P_MASTER_GAIN
-	void set_waveform(int p_waveform);           // convenience -> P_OSC_WAVEFORM
+	// Graph editing.
+	void add_module(int id, int type);
+	void remove_module(int id);
+	void connect_ports(int src_id, int src_port, int dst_id, int dst_port);
+	void disconnect_ports(int src_id, int src_port, int dst_id, int dst_port);
+	void set_module_param(int id, int param_index, float value);
+	void clear_patch();
+
+	// Performance + globals.
+	void note_on(int midi, float velocity);
+	void note_off(int midi);
+	void set_global(int id, float value);
+
+	// Sample-accurate step sequencer (clock runs in the audio thread).
+	void seq_play(bool playing);
+	void seq_set_bpm(float bpm);
+	void seq_set_gate(float gate);
+	void seq_set_step(int index, bool on, int note);
+	void seq_enable(bool enabled);
 
 	String version() const;
 
@@ -42,11 +51,10 @@ public:
 	String _get_stream_name() const override;
 
 private:
+	void push(const synth::Command &cmd);
 	std::shared_ptr<synth::EngineState> state;
 };
 
 } // namespace godot
-
-VARIANT_ENUM_CAST(godot::SynthEngine::Waveform);
 
 #endif // SYNTH_ENGINE_H

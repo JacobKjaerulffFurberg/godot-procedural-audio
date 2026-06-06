@@ -8,48 +8,70 @@
 namespace synth {
 
 // A command sent from the control thread (GDScript/main) to the audio thread.
-// POD only — never carries pointers to heap-managed Godot objects.
+// POD only. Field meanings depend on `type`:
+//   ADD_MODULE     a=id, b=type
+//   REMOVE_MODULE  a=id
+//   CONNECT        a=src_id, b=src_port, c=dst_id, d=dst_port
+//   DISCONNECT     a=src_id, b=src_port, c=dst_id, d=dst_port
+//   SET_PARAM      a=module_id, b=param_index, value=new value
+//   NOTE_ON        a=midi, value=velocity
+//   NOTE_OFF       a=midi
+//   SET_GLOBAL     a=global_id, value=new value
+//   CLEAR_PATCH    (none)
+//   SEQ_PLAY       value=1 start / 0 stop
+//   SEQ_BPM        value=bpm
+//   SEQ_GATE       value=gate fraction [0..1]
+//   SEQ_STEP       a=index, b=on(0/1), value=midi note
+//   SEQ_ENABLE     value=1 this engine's sequencer fires notes / 0 muted
 struct Command {
 	enum Type : uint32_t {
 		NONE = 0,
-		SET_FREQUENCY, // value = Hz (glides toward it)
-		SET_GAIN,      // value = linear amplitude
-		SET_WAVEFORM,  // value = waveform enum (as float)
-		NOTE_ON,       // target = MIDI note, value = velocity [0,1]
-		NOTE_OFF,      // target = MIDI note
-		SET_PARAM,     // target = ParamId, value = new value
+		ADD_MODULE,
+		REMOVE_MODULE,
+		CONNECT,
+		DISCONNECT,
+		SET_PARAM,
+		NOTE_ON,
+		NOTE_OFF,
+		SET_GLOBAL,
+		CLEAR_PATCH,
+		SEQ_PLAY,
+		SEQ_BPM,
+		SEQ_GATE,
+		SEQ_STEP,
+		SEQ_ENABLE,
 	};
 
 	Type type = NONE;
-	uint32_t target = 0; // MIDI note or ParamId depending on type
+	uint32_t a = 0;
+	uint32_t b = 0;
+	uint32_t c = 0;
+	uint32_t d = 0;
 	float value = 0.0f;
 };
 
 // Single-producer / single-consumer lock-free ring buffer.
 // Producer = control thread (push). Consumer = audio thread (pop).
-// Capacity must be a power of two.
 template <size_t Capacity>
 class CommandQueue {
 	static_assert((Capacity & (Capacity - 1)) == 0, "Capacity must be a power of two");
 
 public:
-	// Control thread only.
 	bool push(const Command &cmd) {
 		const size_t head = write_.load(std::memory_order_relaxed);
 		const size_t next = (head + 1) & (Capacity - 1);
 		if (next == read_.load(std::memory_order_acquire)) {
-			return false; // full — drop (control thread can retry next frame)
+			return false;
 		}
 		buffer_[head] = cmd;
 		write_.store(next, std::memory_order_release);
 		return true;
 	}
 
-	// Audio thread only.
 	bool pop(Command &out) {
 		const size_t tail = read_.load(std::memory_order_relaxed);
 		if (tail == write_.load(std::memory_order_acquire)) {
-			return false; // empty
+			return false;
 		}
 		out = buffer_[tail];
 		read_.store((tail + 1) & (Capacity - 1), std::memory_order_release);
