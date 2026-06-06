@@ -16,7 +16,12 @@ enum ModuleType {
 	MOD_VCA = 6,    // in: audio, cv ; out: audio
 	MOD_MIXER = 7,  // in: a,b,c,d ; out: audio
 	MOD_OUTPUT = 8, // in: audio
-	MOD_TYPE_COUNT = 9
+	// Control modules (singletons; NOT instantiated in the per-voice graph).
+	MOD_KEYBOARD = 9,  // out: MIDI
+	MOD_SEQUENCER = 10, // out: MIDI
+	MOD_VOICES = 11,    // in: MIDI ; out: pitch, gate, vel (the voice boundary)
+	MOD_MIDI_TRANSPOSE = 12, // in: MIDI ; out: MIDI ; param[0] = semitones
+	MOD_TYPE_COUNT = 13
 };
 
 // Global (post-mix) parameter ids. MUST stay in sync with patcher.gd.

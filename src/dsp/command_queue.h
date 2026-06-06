@@ -18,11 +18,12 @@ namespace synth {
 //   NOTE_OFF       a=midi
 //   SET_GLOBAL     a=global_id, value=new value
 //   CLEAR_PATCH    (none)
-//   SEQ_PLAY       value=1 start / 0 stop
-//   SEQ_BPM        value=bpm
-//   SEQ_GATE       value=gate fraction [0..1]
-//   SEQ_STEP       a=index, b=on(0/1), value=midi note
-//   SEQ_ENABLE     value=1 this engine's sequencer fires notes / 0 muted
+//   SEQ_PLAY       value=1 start / 0 stop (all sequencers in this engine)
+//   SEQ_BPM        a=seq_module_id, value=bpm
+//   SEQ_GATE       a=seq_module_id, value=gate fraction [0..1]
+//   SEQ_SWING      a=seq_module_id, value=swing [0..~0.75]
+//   SEQ_STEP       a=seq_module_id, b=index, c=on(0/1), value=midi note
+//   SEQ_ENABLE     value=1 master enable / 0 mute (the "armed" gate)
 struct Command {
 	enum Type : uint32_t {
 		NONE = 0,
@@ -38,6 +39,7 @@ struct Command {
 		SEQ_PLAY,
 		SEQ_BPM,
 		SEQ_GATE,
+		SEQ_SWING,
 		SEQ_STEP,
 		SEQ_ENABLE,
 	};

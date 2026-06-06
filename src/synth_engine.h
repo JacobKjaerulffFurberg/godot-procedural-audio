@@ -37,12 +37,13 @@ public:
 	void note_off(int midi);
 	void set_global(int id, float value);
 
-	// Sample-accurate step sequencer (clock runs in the audio thread).
-	void seq_play(bool playing);
-	void seq_set_bpm(float bpm);
-	void seq_set_gate(float gate);
-	void seq_set_step(int index, bool on, int note);
-	void seq_enable(bool enabled);
+	// Per-module sample-accurate step sequencers (clock in the audio thread).
+	void seq_play(bool playing);                          // global transport
+	void seq_set_bpm(int seq_id, float bpm);
+	void seq_set_gate(int seq_id, float gate);
+	void seq_set_swing(int seq_id, float swing);
+	void seq_set_step(int seq_id, int index, bool on, int note);
+	void seq_enable(bool enabled);                        // master mute ("armed")
 
 	String version() const;
 

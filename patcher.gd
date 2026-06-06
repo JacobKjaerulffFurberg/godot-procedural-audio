@@ -7,7 +7,7 @@ extends Control
 # patch to data and rebuilds the new one.
 #
 # Module types — MUST match ModuleType in src/dsp/graph_module.h
-enum { T_NOTE, T_OSC, T_NOISE, T_FILTER, T_ADSR, T_LFO, T_VCA, T_MIXER, T_OUTPUT }
+enum { T_NOTE, T_OSC, T_NOISE, T_FILTER, T_ADSR, T_LFO, T_VCA, T_MIXER, T_OUTPUT, T_KEYBOARD, T_SEQUENCER, T_VOICES, T_MIDI_TRANSPOSE }
 
 # Global ids — MUST match GlobalId in src/dsp/graph_module.h
 const G_MASTER_GAIN := 0
@@ -46,6 +46,11 @@ var CATALOG := {
 				   {"n": "c", "min": 0, "max": 1.5, "def": 1},
 				   {"n": "d", "min": 0, "max": 1.5, "def": 1}]},
 	T_OUTPUT: {"name": "Output", "ins": ["in"], "in_t": [0],       "outs": [], "out_t": [], "params": []},
+	T_KEYBOARD: {"name": "Keyboard", "ins": [], "in_t": [],        "outs": ["midi"], "out_t": [2], "params": []},
+	T_SEQUENCER: {"name": "Seq", "ins": [], "in_t": [],            "outs": ["midi"], "out_t": [2], "params": []},
+	T_VOICES: {"name": "Voices", "ins": ["midi"], "in_t": [2],     "outs": ["pitch", "gate", "vel"], "out_t": [1, 1, 1], "params": []},
+	T_MIDI_TRANSPOSE: {"name": "Transpose", "ins": ["midi"], "in_t": [2], "outs": ["midi"], "out_t": [2],
+		"params": [{"n": "semis", "min": -24, "max": 24, "step": 1, "def": 0}]},
 }
 
 const KEYMAP := {
@@ -72,21 +77,10 @@ var load_dialog: FileDialog
 var octave := 0
 var held := {}
 
-# --- step sequencer (rack-global; drives all armed synths) ---
+# --- transport (global play/stop; each Sequencer node owns its pattern in C++) ---
 const SEQ_STEPS := 16
 var seq_playing := false
-var seq_step := -1
-var seq_acc := 0.0
-var seq_bpm := 120.0
-var seq_gate := 0.5
-var seq_active_note := -1
-var seq_off_timer := 0.0
-var seq_checks: Array = []
-var seq_notes: Array = []
-var seq_cells: Array = []
 var seq_play_btn: Button
-var seq_bpm_spin: SpinBox
-var seq_gate_slider: HSlider
 
 # convenience
 func engine():
@@ -114,12 +108,14 @@ func _build_ui() -> void:
 	_btn(rack, "Remove", _remove_current)
 	_btn(rack, "Save", func(): save_dialog.popup_centered(Vector2i(700, 500)))
 	_btn(rack, "Load", func(): load_dialog.popup_centered(Vector2i(700, 500)))
+	rack.add_child(VSeparator.new())
+	seq_play_btn = _btn(rack, "▶ Play", _toggle_transport)
 
 	# Row 2: module palette + per-synth globals.
 	var bar := HBoxContainer.new()
 	vbox.add_child(bar)
 	var al := Label.new(); al.text = "Add:"; bar.add_child(al)
-	for t in [T_OSC, T_NOISE, T_FILTER, T_ADSR, T_LFO, T_VCA, T_MIXER, T_NOTE, T_OUTPUT]:
+	for t in [T_KEYBOARD, T_SEQUENCER, T_MIDI_TRANSPOSE, T_VOICES, T_OSC, T_NOISE, T_FILTER, T_ADSR, T_LFO, T_VCA, T_MIXER, T_OUTPUT]:
 		_btn(bar, CATALOG[t]["name"], _on_add_button.bind(t))
 	bar.add_child(VSeparator.new())
 	master_slider = _global_slider(bar, "master", G_MASTER_GAIN, 0.0, 0.6)
@@ -137,8 +133,6 @@ func _build_ui() -> void:
 	graph.add_valid_connection_type(0, 1)
 	graph.add_valid_connection_type(1, 0)
 	vbox.add_child(graph)
-
-	_build_sequencer(vbox)
 
 	save_dialog = _make_dialog(FileDialog.FILE_MODE_SAVE_FILE)
 	save_dialog.file_selected.connect(_save_rack)
@@ -181,7 +175,8 @@ func _new_synth() -> void:
 		"armed": true, "data": _default_patch_data()}
 	synths.append(s)
 	_realize_engine(s)
-	_push_seq_to_engine(s)
+	if seq_playing:
+		s["engine"].seq_play(true)
 	_select(synths.size() - 1)
 
 func _remove_current() -> void:
@@ -230,17 +225,28 @@ func _defaults(type: int) -> Array:
 
 func _default_patch_data() -> Dictionary:
 	return {
-		"next_id": 7,
+		"next_id": 9,
 		"globals": [[G_MASTER_GAIN, 0.25], [G_DELAY_MIX, 0.0], [G_REVERB_MIX, 0.18]],
 		"modules": [
-			{"id": 1, "type": T_NOTE, "pos": [40, 200], "params": []},
-			{"id": 2, "type": T_OSC, "pos": [240, 60], "params": _defaults(T_OSC)},
-			{"id": 3, "type": T_ADSR, "pos": [240, 330], "params": _defaults(T_ADSR)},
-			{"id": 4, "type": T_FILTER, "pos": [480, 110], "params": _defaults(T_FILTER)},
-			{"id": 5, "type": T_VCA, "pos": [720, 180], "params": _defaults(T_VCA)},
-			{"id": 6, "type": T_OUTPUT, "pos": [940, 200], "params": []},
+			{"id": 1, "type": T_KEYBOARD, "pos": [40, 80], "params": []},
+			{"id": 2, "type": T_SEQUENCER, "pos": [40, 240], "params": [], "seq": _default_seq()},
+			{"id": 3, "type": T_VOICES, "pos": [240, 140], "params": []},
+			{"id": 4, "type": T_OSC, "pos": [470, 40], "params": _defaults(T_OSC)},
+			{"id": 5, "type": T_ADSR, "pos": [470, 320], "params": _defaults(T_ADSR)},
+			{"id": 6, "type": T_FILTER, "pos": [710, 90], "params": _defaults(T_FILTER)},
+			{"id": 7, "type": T_VCA, "pos": [950, 160], "params": _defaults(T_VCA)},
+			{"id": 8, "type": T_OUTPUT, "pos": [1170, 180], "params": []},
 		],
-		"connections": [[1, 0, 2, 0], [1, 1, 3, 0], [2, 0, 4, 0], [4, 0, 5, 0], [3, 0, 5, 1], [5, 0, 6, 0]],
+		"connections": [
+			[1, 0, 3, 0], # Keyboard.midi  -> Voices.midi
+			[2, 0, 3, 0], # Sequencer.midi -> Voices.midi
+			[3, 0, 4, 0], # Voices.pitch   -> Osc.pitch
+			[3, 1, 5, 0], # Voices.gate    -> ADSR.gate
+			[4, 0, 6, 0], # Osc -> Filter
+			[6, 0, 7, 0], # Filter -> VCA
+			[5, 0, 7, 1], # ADSR -> VCA.cv
+			[7, 0, 8, 0], # VCA -> Output
+		],
 	}
 
 # Push a synth's data into its (own) engine. Works whether or not it's displayed.
@@ -253,6 +259,8 @@ func _realize_engine(s: Dictionary) -> void:
 		var params = m["params"]
 		for pi in range(params.size()):
 			e.set_module_param(int(m["id"]), pi, float(params[pi]))
+		if int(m["type"]) == T_SEQUENCER:
+			_push_node_seq(e, int(m["id"]), m.get("seq", _default_seq()))
 	for c in d["connections"]:
 		e.connect_ports(int(c[0]), int(c[1]), int(c[2]), int(c[3]))
 	for g in d["globals"]:
@@ -266,8 +274,11 @@ func _capture_patch() -> Dictionary:
 			var params := []
 			for sp in ch.get_meta("spins"):
 				params.append(sp.value)
-			modules.append({"id": ch.get_meta("mid"), "type": ch.get_meta("mtype"),
-				"pos": [ch.position_offset.x, ch.position_offset.y], "params": params})
+			var mod := {"id": ch.get_meta("mid"), "type": ch.get_meta("mtype"),
+				"pos": [ch.position_offset.x, ch.position_offset.y], "params": params}
+			if ch.has_meta("seqctl"):
+				mod["seq"] = _capture_seqctl(ch.get_meta("seqctl"))
+			modules.append(mod)
 	var conns := []
 	for c in graph.get_connection_list():
 		conns.append([_id(c["from_node"]), int(c["from_port"]), _id(c["to_node"]), int(c["to_port"])])
@@ -286,7 +297,7 @@ func _build_ui_from_data(d: Dictionary) -> void:
 			ch.free()
 	next_id = int(d["next_id"])
 	for m in d["modules"]:
-		_make_node(int(m["type"]), int(m["id"]), Vector2(m["pos"][0], m["pos"][1]), m["params"])
+		_make_node(int(m["type"]), int(m["id"]), Vector2(m["pos"][0], m["pos"][1]), m["params"], m.get("seq", null))
 	for c in d["connections"]:
 		graph.connect_node("M%d" % int(c[0]), int(c[1]), "M%d" % int(c[2]), int(c[3]))
 	for g in d["globals"]:
@@ -296,7 +307,7 @@ func _build_ui_from_data(d: Dictionary) -> void:
 			G_REVERB_MIX: reverb_slider.set_value_no_signal(float(g[1]))
 
 # ================================================================== node factory
-func _make_node(type: int, id: int, pos: Vector2, params = null) -> void:
+func _make_node(type: int, id: int, pos: Vector2, params = null, seqdata = null) -> void:
 	var info = CATALOG[type]
 	var gn := GraphNode.new()
 	gn.name = "M%d" % id
@@ -323,7 +334,9 @@ func _make_node(type: int, id: int, pos: Vector2, params = null) -> void:
 		gn.set_slot(i, i < nin, lt, _port_color(lt), i < nout, rt, _port_color(rt))
 
 	var spins := []
-	for pi in range(info["params"].size()):
+	if type == T_SEQUENCER:
+		_build_seq_body(gn, id, seqdata if seqdata != null else _default_seq())
+	for pi in range(info["params"].size()): # no-op for Sequencer (no generic params)
 		var p = info["params"][pi]
 		var st: float = p.get("step", 0.0)
 		if st <= 0.0:
@@ -370,6 +383,8 @@ func _on_add_button(type: int) -> void:
 	engine().add_module(id, type)
 	var pos := graph.scroll_offset + Vector2(60 + (id % 6) * 30, 60 + (id % 8) * 26)
 	_make_node(type, id, pos)
+	if type == T_SEQUENCER:
+		_push_node_seq(engine(), id, _default_seq())
 
 func _on_connection_request(from: StringName, from_port: int, to: StringName, to_port: int) -> void:
 	graph.connect_node(from, from_port, to, to_port)
@@ -394,7 +409,7 @@ func _on_delete_nodes(names: Array) -> void:
 func _save_rack(path: String) -> void:
 	if current >= 0:
 		synths[current]["data"] = _capture_patch()
-	var rack := {"current": current, "synths": [], "sequencer": _capture_sequencer()}
+	var rack := {"current": current, "synths": []}
 	for s in synths:
 		rack["synths"].append({"name": s["name"], "armed": s["armed"], "patch": s["data"]})
 	var f := FileAccess.open(path, FileAccess.WRITE)
@@ -430,120 +445,76 @@ func _load_rack(path: String) -> void:
 		synths.append(s)
 		_realize_engine(s)
 	_select(int(rack.get("current", 0)))
-	if rack.has("sequencer"):
-		_apply_sequencer(rack["sequencer"])
-	for s in synths:
-		_push_seq_to_engine(s)
 	print("[rack] loaded ", path, " (", synths.size(), " synths)")
 
 # =================================================================== sequencer
-func _build_sequencer(parent: Control) -> void:
-	var panel := PanelContainer.new()
-	parent.add_child(panel)
-	var v := VBoxContainer.new()
-	panel.add_child(v)
-
-	var ctl := HBoxContainer.new()
-	v.add_child(ctl)
-	seq_play_btn = _btn(ctl, "▶ Play", _toggle_seq)
-	var bl := Label.new(); bl.text = "  BPM"; ctl.add_child(bl)
-	seq_bpm_spin = SpinBox.new()
-	seq_bpm_spin.min_value = 20; seq_bpm_spin.max_value = 300; seq_bpm_spin.value = seq_bpm
-	seq_bpm_spin.value_changed.connect(func(x):
-		seq_bpm = x
-		for s in synths:
-			s["engine"].seq_set_bpm(x))
-	ctl.add_child(seq_bpm_spin)
-	var gl := Label.new(); gl.text = "  gate"; ctl.add_child(gl)
-	seq_gate_slider = HSlider.new()
-	seq_gate_slider.min_value = 0.05; seq_gate_slider.max_value = 1.0; seq_gate_slider.value = seq_gate
-	seq_gate_slider.custom_minimum_size = Vector2(90, 0)
-	seq_gate_slider.value_changed.connect(func(x):
-		seq_gate = x
-		for s in synths:
-			s["engine"].seq_set_gate(x))
-	ctl.add_child(seq_gate_slider)
-	var hint := Label.new()
-	hint.text = "   (16-step / 16th notes — plays all armed synths)"
-	ctl.add_child(hint)
-
-	var grid := HBoxContainer.new()
-	v.add_child(grid)
+func _default_seq() -> Dictionary:
 	var scale := [60, 62, 63, 65, 67, 68, 70, 72] # C natural-minor-ish
+	var steps := []
+	for i in range(SEQ_STEPS):
+		steps.append({"on": (i % 2 == 0), "note": scale[i % 8]})
+	return {"bpm": 120.0, "gate": 0.5, "swing": 0.0, "steps": steps}
+
+# Custom body for a Sequencer node: bpm/gate/swing + a 16-step grid, wired to
+# this node's own sequencer in C++ (engine() = the synth being edited).
+func _build_seq_body(gn: GraphNode, id: int, sd: Dictionary) -> void:
+	var ctl := HBoxContainer.new()
+	var bl := Label.new(); bl.text = "bpm"; ctl.add_child(bl)
+	var bpm := SpinBox.new()
+	bpm.min_value = 20; bpm.max_value = 300; bpm.value = sd["bpm"]; bpm.custom_minimum_size = Vector2(58, 0)
+	bpm.value_changed.connect(func(v): engine().seq_set_bpm(id, v))
+	ctl.add_child(bpm)
+	var gl := Label.new(); gl.text = "gate"; ctl.add_child(gl)
+	var gate := HSlider.new()
+	gate.min_value = 0.05; gate.max_value = 1.0; gate.value = sd["gate"]; gate.custom_minimum_size = Vector2(60, 0)
+	gate.value_changed.connect(func(v): engine().seq_set_gate(id, v))
+	ctl.add_child(gate)
+	var swl := Label.new(); swl.text = "swing"; ctl.add_child(swl)
+	var sw := HSlider.new()
+	sw.min_value = 0.0; sw.max_value = 0.75; sw.value = sd["swing"]; sw.custom_minimum_size = Vector2(60, 0)
+	sw.value_changed.connect(func(v): engine().seq_set_swing(id, v))
+	ctl.add_child(sw)
+	gn.add_child(ctl)
+
+	var checks := []
+	var notes := []
+	var grid := GridContainer.new()
+	grid.columns = 8
 	for i in range(SEQ_STEPS):
 		var cell := VBoxContainer.new()
 		var chk := CheckBox.new()
-		chk.button_pressed = (i % 2 == 0)
+		chk.button_pressed = bool(sd["steps"][i]["on"])
 		cell.add_child(chk)
 		var nt := SpinBox.new()
-		nt.min_value = 0; nt.max_value = 127; nt.step = 1; nt.value = scale[i % 8]
-		nt.custom_minimum_size = Vector2(48, 0)
+		nt.min_value = 0; nt.max_value = 127; nt.step = 1; nt.value = int(sd["steps"][i]["note"])
+		nt.custom_minimum_size = Vector2(46, 0)
 		cell.add_child(nt)
 		grid.add_child(cell)
-		seq_checks.append(chk); seq_notes.append(nt); seq_cells.append(cell)
+		checks.append(chk); notes.append(nt)
 		var idx := i
-		chk.toggled.connect(func(_on): _seq_step_changed(idx))
-		nt.value_changed.connect(func(_v): _seq_step_changed(idx))
+		chk.toggled.connect(func(on): engine().seq_set_step(id, idx, on, int(nt.value)))
+		nt.value_changed.connect(func(v): engine().seq_set_step(id, idx, chk.button_pressed, int(v)))
+	gn.add_child(grid)
+	gn.set_meta("seqctl", {"bpm": bpm, "gate": gate, "swing": sw, "checks": checks, "notes": notes})
 
-func _step_dur() -> float:
-	return (60.0 / seq_bpm) / 4.0 # 16th notes (visual playhead only)
+func _capture_seqctl(c: Dictionary) -> Dictionary:
+	var steps := []
+	for i in range(c["checks"].size()):
+		steps.append({"on": c["checks"][i].button_pressed, "note": int(c["notes"][i].value)})
+	return {"bpm": c["bpm"].value, "gate": c["gate"].value, "swing": c["swing"].value, "steps": steps}
 
-func _toggle_seq() -> void:
+func _push_node_seq(e, id: int, sd: Dictionary) -> void:
+	e.seq_set_bpm(id, sd["bpm"])
+	e.seq_set_gate(id, sd["gate"])
+	e.seq_set_swing(id, sd.get("swing", 0.0))
+	for i in range(sd["steps"].size()):
+		e.seq_set_step(id, i, bool(sd["steps"][i]["on"]), int(sd["steps"][i]["note"]))
+
+func _toggle_transport() -> void:
 	seq_playing = not seq_playing
 	seq_play_btn.text = "■ Stop" if seq_playing else "▶ Play"
 	for s in synths:
 		s["engine"].seq_play(seq_playing)
-	if seq_playing:
-		seq_step = -1
-		seq_acc = 0.0
-	else:
-		for c in seq_cells:
-			c.modulate = Color.WHITE
-
-# Visual playhead only — the real note timing runs sample-accurately in C++.
-func _process(delta: float) -> void:
-	if not seq_playing:
-		return
-	seq_acc += delta
-	var sd := _step_dur()
-	while seq_acc >= sd:
-		seq_acc -= sd
-		seq_step = (seq_step + 1) % SEQ_STEPS
-		for i in range(seq_cells.size()):
-			seq_cells[i].modulate = Color(0.5, 1.0, 0.5) if i == seq_step else Color.WHITE
-
-func _seq_step_changed(i: int) -> void:
-	var on: bool = seq_checks[i].button_pressed
-	var note := int(seq_notes[i].value)
-	for s in synths:
-		s["engine"].seq_set_step(i, on, note)
-
-# Push the whole sequencer state to one engine (new synth / after load).
-func _push_seq_to_engine(s: Dictionary) -> void:
-	var e = s["engine"]
-	e.seq_set_bpm(seq_bpm)
-	e.seq_set_gate(seq_gate)
-	for i in range(SEQ_STEPS):
-		e.seq_set_step(i, seq_checks[i].button_pressed, int(seq_notes[i].value))
-	e.seq_enable(s["armed"])
-	if seq_playing:
-		e.seq_play(true)
-
-func _capture_sequencer() -> Dictionary:
-	var steps := []
-	for i in range(SEQ_STEPS):
-		steps.append({"on": seq_checks[i].button_pressed, "note": int(seq_notes[i].value)})
-	return {"bpm": seq_bpm, "gate": seq_gate, "steps": steps}
-
-func _apply_sequencer(d: Dictionary) -> void:
-	seq_bpm = float(d.get("bpm", 120.0))
-	seq_gate = float(d.get("gate", 0.5))
-	seq_bpm_spin.set_value_no_signal(seq_bpm)
-	seq_gate_slider.set_value_no_signal(seq_gate)
-	var steps = d.get("steps", [])
-	for i in range(min(steps.size(), SEQ_STEPS)):
-		seq_checks[i].button_pressed = bool(steps[i]["on"])
-		seq_notes[i].set_value_no_signal(int(steps[i]["note"]))
 
 # ======================================================================= playing
 func _midi(semi: int) -> int:
@@ -557,9 +528,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if KEYMAP.has(kc):
 			var m := _midi(KEYMAP[kc])
 			held[kc] = m
+			# Send to every synth; each one plays only if it has Keyboard -> Voices.
 			for s in synths:
-				if s["armed"]:
-					s["engine"].note_on(m, 0.9)
+				s["engine"].note_on(m, 0.9)
 		elif kc == KEY_Z:
 			octave = max(octave - 1, -4)
 		elif kc == KEY_X:

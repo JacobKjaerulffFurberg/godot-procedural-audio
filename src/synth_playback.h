@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 #include <godot_cpp/classes/audio_stream_playback.hpp>
@@ -47,17 +48,20 @@ private:
 		float vel = 1.0f;
 	};
 
-	// Sample-accurate step sequencer (one per engine). The clock advances in
-	// _mix; events are applied at exact sample offsets by splitting the render.
+	// One sample-accurate step sequencer per MOD_SEQUENCER node (keyed by module
+	// id). Each has its own pattern, bpm, gate and swing. The clock advances in
+	// _mix; events land on exact samples by splitting the render at boundaries.
 	struct Sequencer {
 		static const int MAX_STEPS = 32;
-		bool playing = false;
-		bool enabled = true;
 		int count = 16;
 		float bpm = 120.0f;
 		float gate = 0.5f;
+		float swing = 0.0f; // 0..~0.75: delays off-beat (odd) steps
 		bool on[MAX_STEPS];
 		int note[MAX_STEPS];
+
+		bool routed = false; // patched (through any MIDI effects) into a Voices module
+		int transpose = 0;   // accumulated semitone offset along the MIDI path
 
 		int step = -1;
 		double to_step = 0.0; // samples until next step boundary
@@ -71,6 +75,12 @@ private:
 			}
 		}
 		double step_len(double sr) const { return sr * 60.0 / (bpm > 1.0f ? bpm : 1.0f) / 4.0; }
+		// Swung duration of a step: on-beats stretch, off-beats shrink.
+		double dur(int s, double sr) const {
+			double L = step_len(sr);
+			double sw = swing < 0.0f ? 0.0 : (swing > 0.9f ? 0.9 : swing);
+			return (s % 2 == 0) ? L * (1.0 + sw) : L * (1.0 - sw);
+		}
 	};
 
 	void drain_commands();
@@ -78,6 +88,8 @@ private:
 	void note_off(int midi);
 	void rebuild_all();
 	void relink_all();
+	void recompute_routing(); // scans patch: is Keyboard/Sequencer patched to Voices?
+	bool trace_to_voices(uint32_t start_id, int &transpose); // follow MIDI chain to Voices
 
 	static const int NUM_VOICES = 16;
 	static const int MAX_BLOCK = 1024;
@@ -87,7 +99,8 @@ private:
 	synth::Patch patch;
 	std::vector<synth::VoiceGraph *> graphs;
 	std::vector<Slot> slots;
-	Sequencer seq;
+	std::unordered_map<uint32_t, Sequencer> seqs; // keyed by MOD_SEQUENCER module id
+	bool seq_playing = false;
 
 	float globals[synth::G_COUNT];
 
@@ -99,6 +112,9 @@ private:
 
 	bool need_rebuild = false;
 	bool need_reroute = false;
+	bool master_enabled = true; // per-synth master gate (the "armed" toggle)
+	bool kbd_routed = false;    // a Keyboard module is patched into a Voices module
+	int kbd_transpose = 0;      // semitone offset along Keyboard's MIDI path
 
 	uint64_t counter = 1;
 	double sample_rate = 48000.0;

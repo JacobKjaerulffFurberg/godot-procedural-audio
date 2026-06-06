@@ -183,6 +183,19 @@ public:
 	void process(int, const VoiceContext &) override {}
 };
 
+// --- Voices: the voice boundary. Has a MIDI input (used only by the engine's
+// routing scan, ignored here) and emits this voice's pitch/gate/velocity. ------
+class VoicesModule : public GraphModule {
+public:
+	void process(int n, const VoiceContext &ctx) override {
+		for (int i = 0; i < n; ++i) {
+			out_[0][i] = ctx.pitch_hz;
+			out_[1][i] = ctx.gate;
+			out_[2][i] = ctx.velocity;
+		}
+	}
+};
+
 // Factory. Allocates (used during graph (re)build, off the realtime hot loop).
 inline GraphModule *make_module(int type, int max_block) {
 	GraphModule *m = nullptr;
@@ -198,6 +211,11 @@ inline GraphModule *make_module(int type, int max_block) {
 		case MOD_VCA: m = new VCAModule(); nin = 2; nout = 1; break;
 		case MOD_MIXER: m = new MixerModule(); nin = 4; nout = 1; break;
 		case MOD_OUTPUT: m = new OutputModule(); nin = 1; nout = 0; break;
+		case MOD_VOICES: m = new VoicesModule(); nin = 1; nout = 3; break;
+		// Control/MIDI modules are singletons handled by the engine, not the voice graph.
+		case MOD_KEYBOARD: return nullptr;
+		case MOD_SEQUENCER: return nullptr;
+		case MOD_MIDI_TRANSPOSE: return nullptr;
 		default: return nullptr;
 	}
 	m->init_ports(nin, nout, max_block);

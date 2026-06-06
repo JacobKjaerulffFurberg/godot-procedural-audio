@@ -17,9 +17,10 @@ void SynthEngine::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("note_off", "midi"), &SynthEngine::note_off);
 	ClassDB::bind_method(D_METHOD("set_global", "id", "value"), &SynthEngine::set_global);
 	ClassDB::bind_method(D_METHOD("seq_play", "playing"), &SynthEngine::seq_play);
-	ClassDB::bind_method(D_METHOD("seq_set_bpm", "bpm"), &SynthEngine::seq_set_bpm);
-	ClassDB::bind_method(D_METHOD("seq_set_gate", "gate"), &SynthEngine::seq_set_gate);
-	ClassDB::bind_method(D_METHOD("seq_set_step", "index", "on", "note"), &SynthEngine::seq_set_step);
+	ClassDB::bind_method(D_METHOD("seq_set_bpm", "seq_id", "bpm"), &SynthEngine::seq_set_bpm);
+	ClassDB::bind_method(D_METHOD("seq_set_gate", "seq_id", "gate"), &SynthEngine::seq_set_gate);
+	ClassDB::bind_method(D_METHOD("seq_set_swing", "seq_id", "swing"), &SynthEngine::seq_set_swing);
+	ClassDB::bind_method(D_METHOD("seq_set_step", "seq_id", "index", "on", "note"), &SynthEngine::seq_set_step);
 	ClassDB::bind_method(D_METHOD("seq_enable", "enabled"), &SynthEngine::seq_enable);
 	ClassDB::bind_method(D_METHOD("version"), &SynthEngine::version);
 }
@@ -115,25 +116,36 @@ void SynthEngine::seq_play(bool playing) {
 	push(c);
 }
 
-void SynthEngine::seq_set_bpm(float bpm) {
+void SynthEngine::seq_set_bpm(int seq_id, float bpm) {
 	synth::Command c;
 	c.type = synth::Command::SEQ_BPM;
+	c.a = static_cast<uint32_t>(seq_id);
 	c.value = bpm;
 	push(c);
 }
 
-void SynthEngine::seq_set_gate(float gate) {
+void SynthEngine::seq_set_gate(int seq_id, float gate) {
 	synth::Command c;
 	c.type = synth::Command::SEQ_GATE;
+	c.a = static_cast<uint32_t>(seq_id);
 	c.value = gate;
 	push(c);
 }
 
-void SynthEngine::seq_set_step(int index, bool on, int note) {
+void SynthEngine::seq_set_swing(int seq_id, float swing) {
+	synth::Command c;
+	c.type = synth::Command::SEQ_SWING;
+	c.a = static_cast<uint32_t>(seq_id);
+	c.value = swing;
+	push(c);
+}
+
+void SynthEngine::seq_set_step(int seq_id, int index, bool on, int note) {
 	synth::Command c;
 	c.type = synth::Command::SEQ_STEP;
-	c.a = static_cast<uint32_t>(index);
-	c.b = on ? 1u : 0u;
+	c.a = static_cast<uint32_t>(seq_id);
+	c.b = static_cast<uint32_t>(index);
+	c.c = on ? 1u : 0u;
 	c.value = static_cast<float>(note);
 	push(c);
 }
