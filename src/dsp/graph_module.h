@@ -35,7 +35,8 @@ enum GlobalId {
 	G_REVERB_DAMP = 5,
 	G_REVERB_WIDTH = 6,
 	G_REVERB_MIX = 7,
-	G_COUNT = 8
+	G_BPM = 8, // global tempo shared by all sequencers & arpeggiators
+	G_COUNT = 9
 };
 
 static const int MAX_PARAMS = 8;
@@ -51,9 +52,9 @@ inline int module_param_names(int type, const char *const *&names) {
 	static const char *vca[] = { "gain" };
 	static const char *mixer[] = { "a", "b", "c", "d" };
 	static const char *transpose[] = { "semitones" };
-	static const char *arp[] = { "bpm", "division", "mode", "octaves", "gate" };
+	static const char *arp[] = { "division", "mode", "octaves", "gate" };
 	switch (type) {
-		case MOD_MIDI_ARP: names = arp; return 5;
+		case MOD_MIDI_ARP: names = arp; return 4;
 		case MOD_OSC: names = osc; return 3;
 		case MOD_FILTER: names = filter; return 3;
 		case MOD_ADSR: names = adsr; return 6;

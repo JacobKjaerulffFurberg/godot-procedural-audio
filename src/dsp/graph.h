@@ -55,7 +55,7 @@ inline void default_params(int type, float *p) {
 		case MOD_LFO: p[0] = 5.0f; p[1] = 0.0f; break;
 		case MOD_VCA: p[0] = 1.0f; break;
 		case MOD_MIXER: p[0] = 1.0f; p[1] = 1.0f; p[2] = 1.0f; p[3] = 1.0f; break;
-		case MOD_MIDI_ARP: p[0] = 120.0f; p[1] = 4.0f; p[2] = 0.0f; p[3] = 1.0f; p[4] = 0.5f; break;
+		case MOD_MIDI_ARP: p[0] = 4.0f; p[1] = 0.0f; p[2] = 1.0f; p[3] = 0.5f; break;
 		default: break;
 	}
 }

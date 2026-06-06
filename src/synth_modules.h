@@ -73,11 +73,10 @@ protected:
 
 class SynthArpeggiator : public SynthModule {
 	GDCLASS(SynthArpeggiator, SynthModule)
-	SYNTH_FLOAT_PARAM(bpm, 0, 120.0f)
-	SYNTH_INT_PARAM(division, 1, 4) // steps per beat (4 = 16th notes)
-	SYNTH_INT_PARAM(mode, 2, 0) // 0 up, 1 down, 2 up-down, 3 random
-	SYNTH_INT_PARAM(octaves, 3, 1) // 1..4
-	SYNTH_FLOAT_PARAM(gate, 4, 0.5f)
+	SYNTH_INT_PARAM(division, 0, 4) // steps per beat (4 = 16th notes)
+	SYNTH_INT_PARAM(mode, 1, 0) // 0 up, 1 down, 2 up-down, 3 random
+	SYNTH_INT_PARAM(octaves, 2, 1) // 1..4
+	SYNTH_FLOAT_PARAM(gate, 3, 0.5f)
 protected:
 	static void _bind_methods();
 };

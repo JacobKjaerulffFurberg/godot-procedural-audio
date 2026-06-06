@@ -4,8 +4,7 @@
 	<description>Typed handle for a MIDI arpeggiator. Patch a Keyboard into its MIDI input and its MIDI output into a Voices module: it holds the keys you press and clocks them out as an arpeggio. Returned by [method SynthEngine.add_arpeggiator].</description>
 	<tutorials></tutorials>
 	<members>
-		<member name="bpm" type="float" setter="set_bpm" getter="get_bpm" default="120.0">Tempo in beats per minute.</member>
-		<member name="division" type="int" setter="set_division" getter="get_division" default="4">Steps per beat (4 = sixteenth notes).</member>
+		<member name="division" type="int" setter="set_division" getter="get_division" default="4">Steps per beat (4 = sixteenth notes). Tempo is the global BPM ([method SynthEngine.set_global] id 8).</member>
 		<member name="mode" type="int" setter="set_mode" getter="get_mode" default="0">Pattern: 0 up, 1 down, 2 up-down, 3 random.</member>
 		<member name="octaves" type="int" setter="set_octaves" getter="get_octaves" default="1">Octave range (1..4) the pattern spans.</member>
 		<member name="gate" type="float" setter="set_gate" getter="get_gate" default="0.5">Note length as a fraction (0..1) of one step.</member>

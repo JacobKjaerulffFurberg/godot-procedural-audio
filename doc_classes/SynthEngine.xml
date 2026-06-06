@@ -145,7 +145,7 @@
 			<param index="0" name="id" type="int" />
 			<param index="1" name="value" type="float" />
 			<description>
-				Sets a post-mix global parameter. [param id]: 0 master gain, 1 delay time, 2 delay feedback, 3 delay mix, 4 reverb room, 5 reverb damp, 6 reverb width, 7 reverb mix.
+				Sets a global parameter. [param id]: 0 master gain, 1 delay time, 2 delay feedback, 3 delay mix, 4 reverb room, 5 reverb damp, 6 reverb width, 7 reverb mix, 8 global BPM (tempo for all sequencers and arpeggiators).
 			</description>
 		</method>
 		<method name="seq_play">

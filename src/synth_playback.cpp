@@ -21,6 +21,7 @@ SynthPlayback::SynthPlayback() {
 	globals[G_REVERB_DAMP] = 0.5f;
 	globals[G_REVERB_WIDTH] = 1.0f;
 	globals[G_REVERB_MIX] = 0.18f;
+	globals[G_BPM] = 120.0f;
 }
 
 SynthPlayback::~SynthPlayback() {
@@ -305,6 +306,7 @@ void SynthPlayback::drain_commands() {
 				break;
 			case Command::SEQ_PLAY:
 				seq_playing = cmd.value > 0.5f;
+				master_phase = 0.0; // restart the shared clock
 				for (auto &kv : seqs) {
 					Sequencer &sq = kv.second;
 					if (seq_playing) {
@@ -319,13 +321,19 @@ void SynthPlayback::drain_commands() {
 						sq.active = -1;
 					}
 				}
-				break;
-			case Command::SEQ_BPM: {
-				auto it = seqs.find(cmd.a);
-				if (it != seqs.end()) {
-					it->second.bpm = cmd.value;
+				// Re-align any sounding arps to the restarted clock.
+				for (auto &kv : arps) {
+					Arpeggiator &ar = kv.second;
+					ar.running = false;
+					if (ar.active >= 0) {
+						note_off(ar.active);
+						ar.active = -1;
+					}
 				}
-			} break;
+				break;
+			case Command::SEQ_BPM:
+				// BPM is global now (G_BPM); per-sequencer bpm is ignored.
+				break;
 			case Command::SEQ_GATE: {
 				auto it = seqs.find(cmd.a);
 				if (it != seqs.end()) {
@@ -387,6 +395,7 @@ int32_t SynthPlayback::_mix(AudioFrame *p_buffer, float p_rate_scale, int32_t p_
 
 	const float silence_thresh = 1e-4f;
 	const int silence_limit = static_cast<int>(sample_rate * 0.25);
+	const float bpm = globals[G_BPM] > 1.0f ? globals[G_BPM] : 120.0f; // global tempo
 
 	int32_t offset = 0;
 	int32_t remaining = p_frames;
@@ -401,14 +410,14 @@ int32_t SynthPlayback::_mix(AudioFrame *p_buffer, float p_rate_scale, int32_t p_
 						sq.active = -1;
 					}
 					sq.step = (sq.step + 1) % (sq.count > 0 ? sq.count : 1);
-					sq.to_step += sq.dur(sq.step, sample_rate);
+					sq.to_step += sq.dur(sq.step, sample_rate, bpm);
 					if (sq.on[sq.step]) {
 						const int nn = sq.note[sq.step] + sq.transpose;
 						if (master_enabled && sq.routed) {
 							note_on(nn, 0.9f);
 							sq.active = nn;
 						}
-						sq.to_off = sq.dur(sq.step, sample_rate) * sq.gate;
+						sq.to_off = sq.dur(sq.step, sample_rate, bpm) * sq.gate;
 						// Notify the main thread (for gameplay sync), even if muted.
 						if (state) {
 							Event ev;
@@ -446,17 +455,26 @@ int32_t SynthPlayback::_mix(AudioFrame *p_buffer, float p_rate_scale, int32_t p_
 				ar.step = -1;
 				ar.to_step = 0.0;
 				ar.to_off = 1e18;
+				ar.running = false;
 				continue;
 			}
-			const float bpm = spec->params[0] > 1.0f ? spec->params[0] : 120.0f;
-			int division = static_cast<int>(spec->params[1]);
+			int division = static_cast<int>(spec->params[0]);
 			if (division < 1) {
 				division = 1;
 			}
-			const int mode = static_cast<int>(spec->params[2]);
-			const int octaves = static_cast<int>(spec->params[3]);
-			const float gate = spec->params[4];
-			const double slen = sample_rate * 60.0 / bpm / division;
+			const int mode = static_cast<int>(spec->params[1]);
+			const int octaves = static_cast<int>(spec->params[2]);
+			const float gate = spec->params[3];
+			const double slen = sample_rate * 60.0 / bpm / division; // global tempo
+			if (!ar.running) {
+				// Align the first note to the next grid line of the shared clock.
+				const double next_line = std::ceil(master_phase / slen) * slen;
+				ar.step = -1;
+				ar.to_step = next_line - master_phase;
+				ar.to_off = 1e18;
+				ar.active = -1;
+				ar.running = true;
+			}
 			if (ar.to_step <= 0.0) {
 				if (ar.active >= 0) {
 					note_off(ar.active);
@@ -606,6 +624,7 @@ int32_t SynthPlayback::_mix(AudioFrame *p_buffer, float p_rate_scale, int32_t p_
 				ar.to_off -= n;
 			}
 		}
+		master_phase += n;
 
 		offset += n;
 		remaining -= n;

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="SynthSequencer" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 	<brief_description>
-		Handle to a Sequencer module: its own pattern, tempo, gate and swing.
+		Handle to a Sequencer module: its own pattern, gate and swing.
 	</brief_description>
 	<description>
-		Returned by [method SynthEngine.add_module] when the module type is a sequencer. Each sequencer has an independent clock; the global transport is started with [method SynthEngine.seq_play]. The pattern fires notes into whatever it is patched to (its MIDI output to a Voices module).
+		Returned by [method SynthEngine.add_module] when the module type is a sequencer. Tempo is global ([method SynthEngine.set_global] with id 8); the transport is started with [method SynthEngine.seq_play], which syncs every sequencer and arpeggiator to the same clock. The pattern fires notes into whatever it is patched to (its MIDI output to a Voices module).
 	</description>
 	<tutorials>
 	</tutorials>
@@ -20,9 +20,6 @@
 		</method>
 	</methods>
 	<members>
-		<member name="bpm" type="float" setter="set_bpm" getter="get_bpm" default="120.0">
-			Tempo in beats per minute.
-		</member>
 		<member name="gate" type="float" setter="set_gate" getter="get_gate" default="0.5">
 			Note length as a fraction (0..1) of one step.
 		</member>

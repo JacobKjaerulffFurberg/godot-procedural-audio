@@ -55,7 +55,6 @@ private:
 	struct Sequencer {
 		static const int MAX_STEPS = 32;
 		int count = 16;
-		float bpm = 120.0f;
 		float gate = 0.5f;
 		float swing = 0.0f; // 0..~0.75: delays off-beat (odd) steps
 		bool on[MAX_STEPS];
@@ -75,10 +74,11 @@ private:
 				note[i] = 60;
 			}
 		}
-		double step_len(double sr) const { return sr * 60.0 / (bpm > 1.0f ? bpm : 1.0f) / 4.0; }
+		// 16th-note length at the global tempo.
+		double step_len(double sr, float bpm) const { return sr * 60.0 / (bpm > 1.0f ? bpm : 1.0f) / 4.0; }
 		// Swung duration of a step: on-beats stretch, off-beats shrink.
-		double dur(int s, double sr) const {
-			double L = step_len(sr);
+		double dur(int s, double sr, float bpm) const {
+			double L = step_len(sr, bpm);
 			double sw = swing < 0.0f ? 0.0 : (swing > 0.9f ? 0.9 : swing);
 			return (s % 2 == 0) ? L * (1.0 + sw) : L * (1.0 - sw);
 		}
@@ -92,6 +92,7 @@ private:
 		int transpose = 0;        // semitones from arp output -> Voices
 		std::vector<int> held;    // sorted, unique held notes
 
+		bool running = false;     // true once aligned to the clock for the current hold
 		int step = -1;
 		double to_step = 0.0;
 		double to_off = 1e18;
@@ -157,6 +158,7 @@ private:
 	std::unordered_map<uint32_t, Sequencer> seqs; // keyed by MOD_SEQUENCER module id
 	std::unordered_map<uint32_t, Arpeggiator> arps; // keyed by MOD_MIDI_ARP module id
 	bool seq_playing = false;
+	double master_phase = 0.0; // samples since last transport start (arp grid alignment)
 
 	float globals[synth::G_COUNT];
 
