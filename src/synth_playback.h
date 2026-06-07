@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include <godot_cpp/classes/audio_frame.hpp>
 #include <godot_cpp/classes/audio_stream_playback.hpp>
 
 #include "dsp/delay.h"

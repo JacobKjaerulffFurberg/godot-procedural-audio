@@ -1,0 +1,12 @@
+{
+	"_comment": "Trims godot-cpp bindings to what this extension uses. The first group is what our code references; the rest are required by godot-cpp's own always-compiled source (src/). The generator auto-adds base classes + ClassDB/FileAccess/Image/XMLParser/WorkerThreadPool/Semaphore.",
+	"enabled_classes": [
+		"AudioStream",
+		"AudioStreamPlayback",
+		"AudioServer",
+		"AudioFrame",
+		"RefCounted",
+		"OS",
+		"EditorPlugin"
+	]
+}

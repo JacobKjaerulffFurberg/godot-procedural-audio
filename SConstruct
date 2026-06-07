@@ -1,6 +1,17 @@
 #!/usr/bin/env python
 import os
 
+from SCons.Script import ARGUMENTS
+
+# Trim godot-cpp's generated bindings to only the engine classes this extension
+# uses (see build_profile.json). Without this, godot-cpp compiles ~1500 classes
+# (~8 min); with it, a couple dozen. Injected into ARGUMENTS so it applies to
+# every invocation (local + CI) without changing the command line. Can still be
+# overridden on the command line: `scons build_profile=`.
+_profile = os.path.abspath("build_profile.json")
+if os.path.exists(_profile):
+    ARGUMENTS.setdefault("build_profile", _profile)
+
 # Pull in godot-cpp's build environment (handles platform, arch, MSVC detection, etc.)
 env = SConscript("godot-cpp/SConstruct")
 
