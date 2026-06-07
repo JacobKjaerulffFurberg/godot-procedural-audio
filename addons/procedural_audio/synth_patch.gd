@@ -8,30 +8,26 @@ class_name SynthPatch
 # Trigger notes with engine.note_on(midi, velocity) / engine.note_off(midi).
 static func build_default(engine: SynthEngine) -> void:
 	engine.clear_patch()
-	engine.add_keyboard(1)
-	engine.add_voices(2)
-	var osc := engine.add_oscillator(3)
-	osc.waveform = 1
-	var env := engine.add_adsr(4)
-	var filt := engine.add_filter(5)
-	filt.cutoff = 1800.0
-	filt.resonance = 0.3
-	engine.add_vca(6)
-	engine.add_output(7)
-	engine.add_master_in(8)
-	var rev := engine.add_reverb(9)
-	rev.mix = 0.25
-	engine.add_master_out(10)
-	engine.connect_ports(1, 0, 2, 0)  # keyboard -> voices
-	engine.connect_ports(2, 0, 3, 0)  # voices.pitch -> osc.pitch
-	engine.connect_ports(2, 1, 4, 0)  # voices.gate  -> adsr.gate
-	engine.connect_ports(3, 0, 5, 0)  # osc -> filter
-	engine.connect_ports(5, 0, 6, 0)  # filter -> vca
-	engine.connect_ports(4, 0, 6, 1)  # adsr -> vca.cv
-	engine.connect_ports(6, 0, 7, 0)  # vca -> output
-	engine.connect_ports(8, 0, 9, 0)  # master in -> reverb
-	engine.connect_ports(9, 0, 10, 0) # reverb L  -> master out L
-	engine.connect_ports(9, 1, 10, 1) # reverb R  -> master out R
+	var keyboard := engine.add_keyboard()
+	var voices := engine.add_voices()
+	var osc := engine.add_oscillator(); osc.waveform = 1
+	var env := engine.add_adsr()
+	var filt := engine.add_filter(); filt.cutoff = 1800.0; filt.resonance = 0.3
+	var vca := engine.add_vca()
+	var output := engine.add_output()
+	var master_in := engine.add_master_in()
+	var rev := engine.add_reverb(); rev.mix = 0.25
+	var master_out := engine.add_master_out()
+
+	keyboard.connect_to(voices)                                         # keyboard -> voices
+	voices.connect_to(osc, SynthModule.PITCH)                           # voices.pitch -> osc
+	voices.connect_to(env, SynthModule.GATE)                            # voices.gate  -> adsr
+	osc.connect_to(filt).connect_to(vca)                               # osc -> filter -> vca
+	env.connect_to(vca, SynthModule.OUT, SynthModule.CV)                # adsr -> vca.cv
+	vca.connect_to(output)                                              # vca -> output
+	master_in.connect_to(rev)                                           # master in -> reverb
+	rev.connect_to(master_out, SynthModule.LEFT, SynthModule.LEFT)      # reverb L -> out L
+	rev.connect_to(master_out, SynthModule.RIGHT, SynthModule.RIGHT)    # reverb R -> out R
 
 # Realize a patch dict (the format the patcher's "Save Synth" writes) into an
 # engine. Self-contained: reads param names from the module handles themselves.

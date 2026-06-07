@@ -77,18 +77,31 @@ makes it spatialisable for free (see [spatial](#spatial-2d--3d)).
 - **Engine** — `SynthEngine`, an `AudioStream`. Assign it to a player and `play()`. One engine
   is one independent synth (16-voice polyphonic).
 - **Patch** — the graph of modules and the cables between them. You build it once with the
-  `add_*` factories and `connect_ports`, or load one with `SynthPatch`.
-- **Modules** — nodes in the patch (oscillator, filter, …). Each `add_*` call takes a unique
-  integer `id` you choose, and returns a **typed handle** with named properties:
+  `add_*` factories and `connect_to`, or load one with `SynthPatch`.
+- **Modules** — nodes in the patch (oscillator, filter, …). Each `add_*` factory returns a
+  **typed handle** with named properties. Ids are **auto-assigned** — you don't pass numbers:
   ```gdscript
-  var osc := engine.add_oscillator(3)   # id 3
-  osc.waveform = 1                       # 0 sine, 1 saw, 2 square
-  osc.tune = 7.0                         # +7 semitones
+  var osc := engine.add_oscillator()     # no id needed
+  osc.waveform = 1                        # 0 sine, 1 saw, 2 square
+  osc.tune = 7.0                          # +7 semitones
   ```
-- **Ports & cables** — `connect_ports(src_id, src_port, dst_id, dst_port)` wires a module's
-  output port to another's input port. Everything is just a buffer of floats: audio and CV
-  (control) signals are interchangeable, so you can patch an LFO into a filter cutoff exactly
-  like audio.
+  (Pass an explicit id, e.g. `add_oscillator(3)`, only when you need a stable one — e.g. to
+  match a hand-written saved patch.)
+- **Ports & cables** — connect modules by reference with `source.connect_to(dest)`. Ports
+  default to the first one, and where you need a specific port you use a **named constant** —
+  no magic numbers, no magic strings:
+  ```gdscript
+  osc.connect_to(filter)                              # default out -> default in
+  osc.connect_to(filter).connect_to(vca)              # chains read left-to-right
+  voices.connect_to(env, SynthModule.GATE)            # named source port
+  env.connect_to(vca, SynthModule.OUT, SynthModule.CV)  # named source AND dest port
+  ```
+  Port constants live on `SynthModule`: `OUT`, `IN`, `PITCH`, `GATE`, `VEL`, `CUTOFF`, `FM`,
+  `CV`, `A`–`D` (mixer), `LEFT`, `RIGHT`. `connect_to(dest, from_port, to_port)` returns `dest`
+  so you can chain; `get_output_names()` / `get_input_names()` list a module's ports. Audio and
+  CV (control) signals are interchangeable, so you can patch an LFO into a filter cutoff exactly
+  like audio. (The low-level `engine.connect_ports(src_id, src_port, dst_id, dst_port)` is still
+  there if you ever want raw ids.)
 - **The voice boundary** — `Keyboard`/`Sequencer` → `Voices` → your sound modules → `Output`.
   Anything left of `Voices` is MIDI-ish routing; anything from `Voices` rightward is
   instantiated once **per polyphonic voice**.
@@ -148,8 +161,8 @@ var filt: SynthFilter
 
 func _ready() -> void:
     # ... build patch, keep the handles ...
-    osc = engine.add_oscillator(3)
-    filt = engine.add_filter(5)
+    osc = engine.add_oscillator()
+    filt = engine.add_filter()
 
 func footstep() -> void:
     filt.cutoff = randf_range(600.0, 2400.0)
@@ -162,7 +175,7 @@ func footstep() -> void:
 ### Background music with the built-in sequencer
 
 ```gdscript
-var seq := engine.add_sequencer(2)        # returns a SynthSequencer handle
+var seq := engine.add_sequencer()         # returns a SynthSequencer handle
 seq.gate = 0.5
 for i in 16:
     seq.set_step(i, i % 4 == 0, 36 + (i % 8) * 2)   # (step, on?, midi note)
@@ -177,6 +190,33 @@ Listen for steps (e.g. to flash a light on the beat):
 engine.sequencer_step.connect(func(seq_id, step, note): on_beat(step))
 engine.poll_events()                      # call once per frame, e.g. in _process
 ```
+
+### Build a voice from scratch
+
+`SynthPatch.build_default` is just a starting point — here's the whole subtractive voice it
+builds, written by hand. No ids, no port numbers, no strings:
+
+```gdscript
+var e := SynthEngine.new()
+
+var keyboard := e.add_keyboard()
+var voices := e.add_voices()
+var osc := e.add_oscillator(); osc.waveform = 1   # saw
+var env := e.add_adsr()
+var filt := e.add_filter(); filt.cutoff = 1800.0
+var vca := e.add_vca()
+var output := e.add_output()
+
+keyboard.connect_to(voices)
+voices.connect_to(osc, SynthModule.PITCH)
+voices.connect_to(env, SynthModule.GATE)
+osc.connect_to(filt).connect_to(vca)              # osc -> filter -> vca
+env.connect_to(vca, SynthModule.OUT, SynthModule.CV)
+vca.connect_to(output)
+```
+
+Swap `osc` for a `Mixer` of several oscillators, drop an `LFO` into `filt`'s `CUTOFF`, add a
+master `Reverb` — same pattern throughout.
 
 ### Design a patch visually, ship it as data
 
@@ -198,24 +238,24 @@ properties are listed below (all are documented in-editor — select the class a
 
 | Factory | Handle | Properties / methods |
 |---|---|---|
-| `add_oscillator(id)` | `SynthOscillator` | `waveform` (0 sine/1 saw/2 square), `tune` (semitones), `fm_amount` |
-| `add_noise(id)` | `SynthModule` | — |
-| `add_filter(id)` | `SynthFilter` | `cutoff` (Hz), `resonance`, `mod_octaves` |
-| `add_adsr(id)` | `SynthADSR` | `delay`, `attack`, `hold`, `decay`, `sustain`, `release` |
-| `add_lfo(id)` | `SynthLFO` | `rate` (Hz), `waveform` |
-| `add_vca(id)` | `SynthVCA` | `gain` |
-| `add_mixer(id)` | `SynthMixer` | `a`, `b`, `c`, `d` |
-| `add_transpose(id)` | `SynthMidiTranspose` | `semitones` |
-| `add_arpeggiator(id)` | `SynthArpeggiator` | `division`, `mode` (0 up/1 down/2 updown/3 random), `octaves`, `gate` |
-| `add_delay(id)` | `SynthDelay` | `time` (s), `feedback`, `mix` — stereo ping-pong out (ports L=0, R=1) |
-| `add_reverb(id)` | `SynthReverb` | `room`, `damp`, `mix` — stereo out (ports L=0, R=1) |
-| `add_sequencer(id)` | `SynthSequencer` | `gate`, `swing`, `set_step(i, on, note)` |
-| `add_keyboard(id)` | `SynthModule` | the live note source |
-| `add_voices(id)` | `SynthModule` | the polyphony boundary; outs: pitch(0), gate(1), velocity(2) |
-| `add_output(id)` | `SynthModule` | per-voice audio sink |
-| `add_master_in(id)` | `SynthModule` | the summed voice mix (start of the master chain) |
-| `add_master_out(id)` | `SynthModule` | final stereo output; ins: L(0), R(1) |
-| `add_scope(id)` | `SynthModule` | audio passthrough that captures samples for `get_scope()` |
+| `add_oscillator()` | `SynthOscillator` | `waveform` (0 sine/1 saw/2 square), `tune` (semitones), `fm_amount` |
+| `add_noise()` | `SynthModule` | — |
+| `add_filter()` | `SynthFilter` | `cutoff` (Hz), `resonance`, `mod_octaves` |
+| `add_adsr()` | `SynthADSR` | `delay`, `attack`, `hold`, `decay`, `sustain`, `release` |
+| `add_lfo()` | `SynthLFO` | `rate` (Hz), `waveform` |
+| `add_vca()` | `SynthVCA` | `gain` |
+| `add_mixer()` | `SynthMixer` | `a`, `b`, `c`, `d` |
+| `add_transpose()` | `SynthMidiTranspose` | `semitones` |
+| `add_arpeggiator()` | `SynthArpeggiator` | `division`, `mode` (0 up/1 down/2 updown/3 random), `octaves`, `gate` |
+| `add_delay()` | `SynthDelay` | `time` (s), `feedback`, `mix` — stereo ping-pong out (ports L=0, R=1) |
+| `add_reverb()` | `SynthReverb` | `room`, `damp`, `mix` — stereo out (ports L=0, R=1) |
+| `add_sequencer()` | `SynthSequencer` | `gate`, `swing`, `set_step(i, on, note)` |
+| `add_keyboard()` | `SynthModule` | the live note source |
+| `add_voices()` | `SynthModule` | the polyphony boundary; outs: pitch(0), gate(1), velocity(2) |
+| `add_output()` | `SynthModule` | per-voice audio sink |
+| `add_master_in()` | `SynthModule` | the summed voice mix (start of the master chain) |
+| `add_master_out()` | `SynthModule` | final stereo output; ins: L(0), R(1) |
+| `add_scope()` | `SynthModule` | audio passthrough that captures samples for `get_scope()` |
 
 Tempo is global: `engine.set_global(8, bpm)` drives every sequencer and arpeggiator.
 
@@ -229,10 +269,12 @@ var e := SynthEngine.new()                 # an AudioStream
 e.clear_patch()
 
 # build
-var h := e.add_oscillator(id)              # typed factories (preferred)
-e.connect_ports(src_id, src_port, dst_id, dst_port)
-e.disconnect_ports(src_id, src_port, dst_id, dst_port)
-e.remove_module(id)
+var h := e.add_oscillator()                # typed factories (preferred); id auto-assigned
+src.connect_to(dest, SynthModule.OUT, SynthModule.IN)  # ports default to first; returns dest
+src.disconnect_from(dest, from_port, to_port)
+h.get_input_names(); h.get_output_names()  # discover a module's ports
+e.connect_ports(src_id, src_port, dst_id, dst_port)  # low-level (raw ids), still available
+e.remove_module(h.get_id())
 
 # play
 e.note_on(midi, velocity := 1.0)

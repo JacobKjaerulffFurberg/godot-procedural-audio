@@ -20,24 +20,24 @@ static Ref<T> make_typed(const std::shared_ptr<synth::EngineState> &st, int id, 
 void SynthEngine::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_module", "id", "type"), &SynthEngine::add_module);
 	ClassDB::bind_method(D_METHOD("make_handle", "id", "type"), &SynthEngine::make_handle);
-	ClassDB::bind_method(D_METHOD("add_oscillator", "id"), &SynthEngine::add_oscillator);
-	ClassDB::bind_method(D_METHOD("add_noise", "id"), &SynthEngine::add_noise);
-	ClassDB::bind_method(D_METHOD("add_filter", "id"), &SynthEngine::add_filter);
-	ClassDB::bind_method(D_METHOD("add_adsr", "id"), &SynthEngine::add_adsr);
-	ClassDB::bind_method(D_METHOD("add_lfo", "id"), &SynthEngine::add_lfo);
-	ClassDB::bind_method(D_METHOD("add_vca", "id"), &SynthEngine::add_vca);
-	ClassDB::bind_method(D_METHOD("add_mixer", "id"), &SynthEngine::add_mixer);
-	ClassDB::bind_method(D_METHOD("add_transpose", "id"), &SynthEngine::add_transpose);
-	ClassDB::bind_method(D_METHOD("add_arpeggiator", "id"), &SynthEngine::add_arpeggiator);
-	ClassDB::bind_method(D_METHOD("add_delay", "id"), &SynthEngine::add_delay);
-	ClassDB::bind_method(D_METHOD("add_reverb", "id"), &SynthEngine::add_reverb);
-	ClassDB::bind_method(D_METHOD("add_master_in", "id"), &SynthEngine::add_master_in);
-	ClassDB::bind_method(D_METHOD("add_master_out", "id"), &SynthEngine::add_master_out);
-	ClassDB::bind_method(D_METHOD("add_scope", "id"), &SynthEngine::add_scope);
-	ClassDB::bind_method(D_METHOD("add_keyboard", "id"), &SynthEngine::add_keyboard);
-	ClassDB::bind_method(D_METHOD("add_sequencer", "id"), &SynthEngine::add_sequencer);
-	ClassDB::bind_method(D_METHOD("add_voices", "id"), &SynthEngine::add_voices);
-	ClassDB::bind_method(D_METHOD("add_output", "id"), &SynthEngine::add_output);
+	ClassDB::bind_method(D_METHOD("add_oscillator", "id"), &SynthEngine::add_oscillator, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_noise", "id"), &SynthEngine::add_noise, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_filter", "id"), &SynthEngine::add_filter, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_adsr", "id"), &SynthEngine::add_adsr, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_lfo", "id"), &SynthEngine::add_lfo, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_vca", "id"), &SynthEngine::add_vca, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_mixer", "id"), &SynthEngine::add_mixer, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_transpose", "id"), &SynthEngine::add_transpose, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_arpeggiator", "id"), &SynthEngine::add_arpeggiator, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_delay", "id"), &SynthEngine::add_delay, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_reverb", "id"), &SynthEngine::add_reverb, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_master_in", "id"), &SynthEngine::add_master_in, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_master_out", "id"), &SynthEngine::add_master_out, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_scope", "id"), &SynthEngine::add_scope, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_keyboard", "id"), &SynthEngine::add_keyboard, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_sequencer", "id"), &SynthEngine::add_sequencer, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_voices", "id"), &SynthEngine::add_voices, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_output", "id"), &SynthEngine::add_output, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("remove_module", "id"), &SynthEngine::remove_module);
 	ClassDB::bind_method(D_METHOD("connect_ports", "src_id", "src_port", "dst_id", "dst_port"), &SynthEngine::connect_ports);
 	ClassDB::bind_method(D_METHOD("disconnect_ports", "src_id", "src_port", "dst_id", "dst_port"), &SynthEngine::disconnect_ports);
@@ -90,7 +90,18 @@ void SynthEngine::push(const synth::Command &cmd) {
 	state->commands.push(cmd);
 }
 
+int SynthEngine::use_id(int id) {
+	if (id < 0) {
+		return static_cast<int>(id_counter++);
+	}
+	if (static_cast<uint32_t>(id) >= id_counter) {
+		id_counter = static_cast<uint32_t>(id) + 1;
+	}
+	return id;
+}
+
 Ref<SynthModule> SynthEngine::add_module(int id, int type) {
+	id = use_id(id);
 	synth::Command c;
 	c.type = synth::Command::ADD_MODULE;
 	c.a = static_cast<uint32_t>(id);
@@ -120,6 +131,7 @@ Ref<SynthModule> SynthEngine::make_handle(int id, int type) {
 // Each pushes ADD_MODULE then returns the typed handle.
 #define SYNTH_FACTORY(method, RetType, MOD)                            \
 	Ref<RetType> SynthEngine::method(int id) {                         \
+		id = use_id(id);                                               \
 		synth::Command c;                                              \
 		c.type = synth::Command::ADD_MODULE;                          \
 		c.a = static_cast<uint32_t>(id);                              \

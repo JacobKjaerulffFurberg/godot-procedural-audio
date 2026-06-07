@@ -90,6 +90,62 @@ inline int module_param_names(int type, const char *const *&names) {
 	}
 }
 
+// Port names per module type, in port-index order, for input and output ports.
+// Lets the handle API connect modules by name ("pitch", "cv", ...) instead of
+// raw indices. MUST stay in sync with make_module() port counts and the patcher
+// CATALOG. Returns the count and sets [param names].
+inline int module_port_names(int type, bool is_input, const char *const *&names) {
+	static const char *pgv[] = { "pitch", "gate", "vel" }; // NoteSource / Voices outs
+	static const char *audio[] = { "out" };
+	static const char *midi[] = { "midi" };
+	static const char *stereo[] = { "L", "R" };
+	static const char *env[] = { "env" };
+	static const char *osc_in[] = { "pitch", "fm" };
+	static const char *filt_in[] = { "in", "cutoff" };
+	static const char *gate_in[] = { "gate" };
+	static const char *vca_in[] = { "in", "cv" };
+	static const char *mix_in[] = { "a", "b", "c", "d" };
+	static const char *in1[] = { "in" };
+	if (is_input) {
+		switch (type) {
+			case MOD_OSC: names = osc_in; return 2;
+			case MOD_FILTER: names = filt_in; return 2;
+			case MOD_ADSR: names = gate_in; return 1;
+			case MOD_VCA: names = vca_in; return 2;
+			case MOD_MIXER: names = mix_in; return 4;
+			case MOD_OUTPUT: names = in1; return 1;
+			case MOD_VOICES: names = midi; return 1;
+			case MOD_MIDI_TRANSPOSE: names = midi; return 1;
+			case MOD_MIDI_ARP: names = midi; return 1;
+			case MOD_DELAY: names = in1; return 1;
+			case MOD_REVERB: names = in1; return 1;
+			case MOD_MASTER_OUT: names = stereo; return 2;
+			case MOD_SCOPE: names = in1; return 1;
+			default: names = nullptr; return 0;
+		}
+	}
+	switch (type) {
+		case MOD_NOTE: names = pgv; return 3;
+		case MOD_VOICES: names = pgv; return 3;
+		case MOD_OSC: names = audio; return 1;
+		case MOD_NOISE: names = audio; return 1;
+		case MOD_FILTER: names = audio; return 1;
+		case MOD_ADSR: names = env; return 1;
+		case MOD_LFO: names = audio; return 1;
+		case MOD_VCA: names = audio; return 1;
+		case MOD_MIXER: names = audio; return 1;
+		case MOD_KEYBOARD: names = midi; return 1;
+		case MOD_SEQUENCER: names = midi; return 1;
+		case MOD_MIDI_TRANSPOSE: names = midi; return 1;
+		case MOD_MIDI_ARP: names = midi; return 1;
+		case MOD_MASTER_IN: names = audio; return 1;
+		case MOD_DELAY: names = stereo; return 2;
+		case MOD_REVERB: names = stereo; return 2;
+		case MOD_SCOPE: names = audio; return 1;
+		default: names = nullptr; return 0;
+	}
+}
+
 // Per-voice note state, passed to every module each block (only NoteSource uses it).
 struct VoiceContext {
 	double sr = 48000.0;

@@ -92,6 +92,12 @@ var graph: GraphEdit
 var synth_list: HBoxContainer
 var master_slider: HSlider
 var scope_display: ScopeDisplay
+var perf_count: SpinBox
+var perf_label: Label
+
+# Live cable activity. _midi_pulse maps a Sequencer/Arp module id -> a 0..1 pulse
+# (set on its step event, decayed each frame) for the currently-displayed synth.
+var _midi_pulse := {}
 var save_dialog: FileDialog
 var load_dialog: FileDialog
 var save_synth_dialog: FileDialog
@@ -163,7 +169,18 @@ func _build_ui() -> void:
 		base_master = v
 		_rescale_gains())
 	bar.add_child(master_slider)
-	_btn(bar, "Perf Test +6", _on_perf_test)
+	bar.add_child(VSeparator.new())
+	var pl := Label.new(); pl.text = "  Perf"; bar.add_child(pl)
+	perf_count = SpinBox.new()
+	perf_count.min_value = 1; perf_count.max_value = 200; perf_count.step = 1; perf_count.value = 50
+	perf_count.custom_minimum_size = Vector2(64, 0)
+	bar.add_child(perf_count)
+	_btn(bar, "Spawn", _on_perf_spawn)
+	_btn(bar, "Clear", _on_perf_clear)
+	perf_label = Label.new()
+	perf_label.custom_minimum_size = Vector2(260, 0)
+	perf_label.text = "—"
+	bar.add_child(perf_label)
 	bar.add_child(VSeparator.new())
 	scope_display = ScopeDisplay.new()
 	scope_display.custom_minimum_size = Vector2(220, 48)
@@ -262,14 +279,30 @@ func _remove_current() -> void:
 	_rescale_gains()
 	_select(0)
 
-# ---- performance test: spawn a batch of randomized, sequenced synths ----------
-func _on_perf_test() -> void:
-	for i in range(6):
+# ---- performance test: spawn many randomized, sequenced synths ----------------
+# Spawn randomized synths up to the target count and start the transport, so you
+# can watch FPS / frame time (in the Perf readout) as the load climbs.
+func _on_perf_spawn() -> void:
+	var target := int(perf_count.value)
+	var guard := 0
+	while synths.size() < target and guard < 500:
 		_new_synth_random()
+		guard += 1
 	if not seq_playing:
 		_toggle_transport()
 	_rebuild_synth_list()
 	print("[perf] now ", synths.size(), " synths playing")
+
+# Tear the rack back down to a single synth.
+func _on_perf_clear() -> void:
+	while synths.size() > 1:
+		var s: Synth = synths.pop_back()
+		s.player.queue_free()
+	current = -1
+	_rescale_gains()
+	_select(0)
+	_rebuild_synth_list()
+	print("[perf] cleared — 1 synth")
 
 func _new_synth_random() -> void:
 	var s := Synth.new("Rnd %d" % (synths.size() + 1))
@@ -313,6 +346,7 @@ func _select(i: int) -> void:
 	if current >= 0 and current < synths.size():
 		synths[current].patch = _capture_patch()
 	current = i
+	_midi_pulse.clear()
 	_build_ui_from_data(synths[i].patch)
 	_rebuild_synth_list()
 
@@ -664,11 +698,75 @@ func _toggle_transport() -> void:
 		s.engine.seq_play(seq_playing)
 
 # Drain audio-thread events each frame so engines can emit their step signals.
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	for s in synths:
 		s.engine.poll_events()
-	if current >= 0 and scope_display:
-		scope_display.set_samples(engine().get_scope())
+	_update_perf()
+	if current < 0:
+		return
+	var samples := engine().get_scope()
+	if scope_display:
+		scope_display.set_samples(samples)
+	# Output envelope of the displayed synth -> glow for its audio/CV cables.
+	var peak := 0.0
+	for v in samples:
+		peak = maxf(peak, absf(v))
+	_update_cable_activity(clampf(peak * 1.6, 0.0, 1.0), delta)
+
+func _update_perf() -> void:
+	if not perf_label:
+		return
+	var fps := int(Performance.get_monitor(Performance.TIME_FPS))
+	var proc_ms := Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+	var armed := 0
+	for s in synths:
+		if s.armed:
+			armed += 1
+	perf_label.text = "FPS %d  |  %.1f ms  |  %d synths (%d armed)" % [fps, proc_ms, synths.size(), armed]
+
+# Animate the displayed synth's cables: MIDI cables pulse on note/step activity;
+# audio & CV cables glow with the synth's current output level.
+func _update_cable_activity(audio_env: float, delta: float) -> void:
+	for k in _midi_pulse.keys():
+		_midi_pulse[k] = maxf(0.0, _midi_pulse[k] - delta * 5.0)
+
+	var mtype := {}
+	var node_midi := {}
+	var kbd_active := 1.0 if held.size() > 0 else 0.0
+	for ch in graph.get_children():
+		if ch is GraphNode:
+			var id: int = ch.get_meta("mid")
+			var mt: int = ch.get_meta("mtype")
+			mtype[id] = mt
+			if mt == T_KEYBOARD:
+				node_midi[id] = kbd_active
+			elif mt == T_SEQUENCER or mt == T_MIDI_ARP:
+				node_midi[id] = float(_midi_pulse.get(id, 0.0))
+			else:
+				node_midi[id] = 0.0
+
+	var conns := graph.get_connection_list()
+	# Carry MIDI activity downstream through Transpose/Arp passthroughs.
+	for _pass in range(4):
+		for c in conns:
+			var sid := _id(c["from_node"])
+			if _conn_is_midi(mtype, sid, int(c["from_port"])):
+				var did := _id(c["to_node"])
+				node_midi[did] = maxf(node_midi.get(did, 0.0), node_midi.get(sid, 0.0))
+
+	for c in conns:
+		var sid := _id(c["from_node"])
+		var a := audio_env
+		if _conn_is_midi(mtype, sid, int(c["from_port"])):
+			a = float(node_midi.get(sid, 0.0))
+		graph.set_connection_activity(c["from_node"], int(c["from_port"]), c["to_node"], int(c["to_port"]), a)
+
+func _conn_is_midi(mtype: Dictionary, sid: int, port: int) -> bool:
+	var mt: int = mtype.get(sid, -1)
+	if mt < 0:
+		return false
+	var ot: Array = CATALOG[mt]["out_t"]
+	return port < ot.size() and int(ot[port]) == 2
 
 func _connect_engine_signal(s: Synth) -> void:
 	var sname: String = s.synth_name
@@ -676,6 +774,9 @@ func _connect_engine_signal(s: Synth) -> void:
 		_on_seq_step(sname, seq_id, step, note))
 
 func _on_seq_step(sname: String, seq_id: int, step: int, note: int) -> void:
+	# Pulse the displayed synth's Sequencer/Arp MIDI cables on each step.
+	if current >= 0 and synths[current].synth_name == sname:
+		_midi_pulse[seq_id] = 1.0
 	# Re-emit for gameplay; no print (would flood with many synths).
 	sequencer_step.emit(sname, seq_id, step, note)
 

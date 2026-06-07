@@ -9,6 +9,36 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="connect_to">
+			<return type="SynthModule" />
+			<param index="0" name="dest" type="SynthModule" />
+			<param index="1" name="from_port" type="Variant" default="0" />
+			<param index="2" name="to_port" type="Variant" default="0" />
+			<description>
+				Wires this module's output into [param dest]'s input. [param from_port] and [param to_port] are the named [enum Port] constants ([constant CV], [constant GATE], [constant CUTOFF], …) — no magic numbers — or, if you prefer, a port name [String]. Both default to the first port, so the common single-cable case is just [code]a.connect_to(b)[/code]. Returns [param dest] so chains read left-to-right: [code]osc.connect_to(filter).connect_to(vca)[/code]. Use [method get_output_names] / [method get_input_names] to discover ports.
+			</description>
+		</method>
+		<method name="disconnect_from">
+			<return type="SynthModule" />
+			<param index="0" name="dest" type="SynthModule" />
+			<param index="1" name="from_port" type="Variant" default="0" />
+			<param index="2" name="to_port" type="Variant" default="0" />
+			<description>
+				Removes the cable created by [method connect_to] between this module's [param from_port] and [param dest]'s [param to_port]. Returns [param dest].
+			</description>
+		</method>
+		<method name="get_input_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of this module's input ports, in port-index order (for use with [method connect_to]).
+			</description>
+		</method>
+		<method name="get_output_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of this module's output ports, in port-index order (for use with [method connect_to]).
+			</description>
+		</method>
 		<method name="get_id" qualifiers="const">
 			<return type="int" />
 			<description>
@@ -36,4 +66,20 @@
 			</description>
 		</method>
 	</methods>
+	<constants>
+		<constant name="OUT" value="0" enum="Port">A module's primary / first output port.</constant>
+		<constant name="IN" value="0" enum="Port">A module's primary / first input port.</constant>
+		<constant name="PITCH" value="0" enum="Port">Voices pitch output / Oscillator pitch input.</constant>
+		<constant name="GATE" value="1" enum="Port">Voices gate output.</constant>
+		<constant name="VEL" value="2" enum="Port">Voices velocity output.</constant>
+		<constant name="CUTOFF" value="1" enum="Port">Filter cutoff (modulation) input.</constant>
+		<constant name="FM" value="1" enum="Port">Oscillator FM input.</constant>
+		<constant name="CV" value="1" enum="Port">VCA control input.</constant>
+		<constant name="A" value="0" enum="Port">Mixer input A.</constant>
+		<constant name="B" value="1" enum="Port">Mixer input B.</constant>
+		<constant name="C" value="2" enum="Port">Mixer input C.</constant>
+		<constant name="D" value="3" enum="Port">Mixer input D.</constant>
+		<constant name="LEFT" value="0" enum="Port">Stereo left (Delay/Reverb output, Master Out input).</constant>
+		<constant name="RIGHT" value="1" enum="Port">Stereo right (Delay/Reverb output, Master Out input).</constant>
+	</constants>
 </class>

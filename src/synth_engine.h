@@ -1,6 +1,7 @@
 #ifndef SYNTH_ENGINE_H
 #define SYNTH_ENGINE_H
 
+#include <cstdint>
 #include <memory>
 
 #include <godot_cpp/classes/audio_stream.hpp>
@@ -36,24 +37,27 @@ public:
 
 	// Typed factories: add a module of a specific kind and return its typed
 	// handle (no type id, no cast). Each takes the caller-assigned unique id.
-	Ref<SynthOscillator> add_oscillator(int id);
-	Ref<SynthModule> add_noise(int id);
-	Ref<SynthFilter> add_filter(int id);
-	Ref<SynthADSR> add_adsr(int id);
-	Ref<SynthLFO> add_lfo(int id);
-	Ref<SynthVCA> add_vca(int id);
-	Ref<SynthMixer> add_mixer(int id);
-	Ref<SynthMidiTranspose> add_transpose(int id);
-	Ref<SynthArpeggiator> add_arpeggiator(int id);
-	Ref<SynthDelay> add_delay(int id);
-	Ref<SynthReverb> add_reverb(int id);
-	Ref<SynthModule> add_master_in(int id);
-	Ref<SynthModule> add_master_out(int id);
-	Ref<SynthModule> add_scope(int id);
-	Ref<SynthModule> add_keyboard(int id);
-	Ref<SynthSequencer> add_sequencer(int id);
-	Ref<SynthModule> add_voices(int id);
-	Ref<SynthModule> add_output(int id);
+	// id defaults to -1 = auto-assign the next free id, so patch code needs no
+	// hand-picked numbers. Pass an explicit id only when you need a stable one
+	// (e.g. to match a saved patch).
+	Ref<SynthOscillator> add_oscillator(int id = -1);
+	Ref<SynthModule> add_noise(int id = -1);
+	Ref<SynthFilter> add_filter(int id = -1);
+	Ref<SynthADSR> add_adsr(int id = -1);
+	Ref<SynthLFO> add_lfo(int id = -1);
+	Ref<SynthVCA> add_vca(int id = -1);
+	Ref<SynthMixer> add_mixer(int id = -1);
+	Ref<SynthMidiTranspose> add_transpose(int id = -1);
+	Ref<SynthArpeggiator> add_arpeggiator(int id = -1);
+	Ref<SynthDelay> add_delay(int id = -1);
+	Ref<SynthReverb> add_reverb(int id = -1);
+	Ref<SynthModule> add_master_in(int id = -1);
+	Ref<SynthModule> add_master_out(int id = -1);
+	Ref<SynthModule> add_scope(int id = -1);
+	Ref<SynthModule> add_keyboard(int id = -1);
+	Ref<SynthSequencer> add_sequencer(int id = -1);
+	Ref<SynthModule> add_voices(int id = -1);
+	Ref<SynthModule> add_output(int id = -1);
 
 	void remove_module(int id);
 	void connect_ports(int src_id, int src_port, int dst_id, int dst_port);
@@ -86,7 +90,12 @@ public:
 
 private:
 	void push(const synth::Command &cmd);
+	// Resolve a module id: -1 -> next auto id; otherwise keep the auto counter
+	// ahead of any explicit id so the two schemes never collide.
+	int use_id(int id);
+
 	std::shared_ptr<synth::EngineState> state;
+	uint32_t id_counter = 1;
 };
 
 } // namespace godot
