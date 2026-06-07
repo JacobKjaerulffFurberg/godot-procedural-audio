@@ -87,7 +87,16 @@ SynthEngine::~SynthEngine() {
 }
 
 void SynthEngine::push(const synth::Command &cmd) {
-	state->commands.push(cmd);
+	// The queue is drained every audio block, so it only fills if a huge patch is
+	// built in a single frame faster than the audio thread consumes it. Surface
+	// that instead of silently dropping the change (which would desync the patch).
+	if (!state->commands.push(cmd)) {
+		static bool warned = false;
+		if (!warned) {
+			warned = true;
+			WARN_PRINT("Procedural Audio: command queue full; a patch change was dropped. Build very large patches across a few frames.");
+		}
+	}
 }
 
 int SynthEngine::use_id(int id) {

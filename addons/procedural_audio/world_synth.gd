@@ -6,10 +6,13 @@ extends AudioStreamPlayer2D
 ## AudioListener2D or a current Camera2D in the scene). Call play_note() on
 ## gameplay events.
 ##
-## Set [member patch_path] in the inspector to a .json saved from the patcher's
-## "Save Synth" button, or leave it empty for the built-in default voice.
+## Pick a [member preset] sound in the inspector, or set [member patch_path] to a
+## .json saved from the patcher's "Save Synth" button (a valid patch path wins).
 
-## Optional patcher-designed patch to load. Empty = default voice.
+## Ready-made voice to use when no [member patch_path] is set.
+@export var preset: SynthPatch.Preset = SynthPatch.Preset.DEFAULT
+
+## Optional patcher-designed patch to load. When set (and valid) it overrides [member preset].
 @export var patch_path: String = ""
 
 var engine: SynthEngine
@@ -19,7 +22,7 @@ func _ready() -> void:
 	if patch_path != "" and SynthPatch.load_file(engine, patch_path):
 		pass
 	else:
-		SynthPatch.build_default(engine)
+		SynthPatch.build(engine, preset)
 	stream = engine
 	play()
 

@@ -114,6 +114,47 @@ makes it spatialisable for free (see [spatial](#spatial-2d--3d)).
 
 ## Recipes
 
+### Preset sounds (the fast path)
+
+Don't want to wire a patch? `SynthPatch` ships ready-made voices — `DEFAULT`, `BASS`,
+`PLUCK`, `LEAD`, `BELL`, `CHIP`, `ZAP`:
+
+```gdscript
+var e := SynthEngine.new()
+var p := AudioStreamPlayer.new(); add_child(p); p.stream = e; p.play()
+
+SynthPatch.build(e, SynthPatch.Preset.BELL)   # coins/chimes
+e.note_on(84); await get_tree().create_timer(0.2).timeout; e.note_off(84)
+```
+
+Or, zero code: add a **`WorldSynth`** node and pick the preset from the inspector dropdown.
+
+### Quirky SFX cookbook
+
+Presets + a couple of note tricks cover most retro game sounds. (Here `e` is a `SynthEngine`
+built with the named preset.)
+
+```gdscript
+# Coin — BELL, a quick two-note bounce up
+func coin() -> void:
+    e.note_on(84); await get_tree().create_timer(0.06).timeout; e.note_off(84)
+    e.note_on(91); await get_tree().create_timer(0.18).timeout; e.note_off(91)
+
+# Laser — ZAP, with a downward pitch sweep via a tween on the oscillator tune
+func laser(osc: SynthOscillator) -> void:
+    osc.tune = 12.0
+    create_tween().tween_method(func(v): osc.tune = v, 12.0, -24.0, 0.18)
+    e.note_on(72); await get_tree().create_timer(0.2).timeout; e.note_off(72)
+
+# Power-up — PLUCK, a fast arpeggio
+func powerup() -> void:
+    for n in [60, 64, 67, 72, 76]:
+        e.note_on(n); await get_tree().create_timer(0.05).timeout; e.note_off(n)
+```
+
+Keep a handle to a module (e.g. the `SynthOscillator` returned by `add_oscillator`, or grab one
+while building) when you want to automate it like the laser above.
+
 ### One-shot sound effect (pickup, blip, UI beep)
 
 ```gdscript
