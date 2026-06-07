@@ -3,6 +3,8 @@
 
 #include <vector>
 
+#include "denorm.h"
+
 namespace synth {
 
 // Stereo ping-pong delay with a damped feedback path. Mono in -> stereo out.
@@ -46,8 +48,8 @@ public:
 			const float dl = bufL_[r];
 			const float dr = bufR_[r];
 
-			dampL_ += (dl - dampL_) * a;
-			dampR_ += (dr - dampR_) * a;
+			dampL_ = flush_denorm(dampL_ + (dl - dampL_) * a);
+			dampR_ = flush_denorm(dampR_ + (dr - dampR_) * a);
 
 			// Ping-pong: input enters left; left feeds right; right feeds back to left.
 			bufL_[write_] = in[i] + dampR_ * fb;

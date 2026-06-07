@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="SynthDelay" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 	<brief_description>Master-section delay handle.</brief_description>
-	<description>Typed handle for a delay module. Lives in the master FX section (post voice-mix) so its echoes ring out independently of the voices. Returned by [method SynthEngine.add_delay].</description>
+	<description>Typed handle for a stereo ping-pong delay module. Lives in the master FX section (post voice-mix) so its echoes ring out independently of the voices. Takes a mono input and produces a stereo pair: output port 0 is the left channel, port 1 is the right. Returned by [method SynthEngine.add_delay].</description>
 	<tutorials></tutorials>
 	<members>
 		<member name="time" type="float" setter="set_time" getter="get_time" default="0.33">Delay time in seconds.</member>

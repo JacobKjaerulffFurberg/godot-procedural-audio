@@ -238,12 +238,22 @@ public:
 		}
 	}
 
-	// The voice's audio output (Output module input), or nullptr if no Output.
+	// The output module's first input (left channel for the master graph, or the
+	// mono voice result), or nullptr if there's no Output/MasterOut module.
 	const float *output() const {
 		if (out_index_ < 0) {
 			return nullptr;
 		}
 		return modules_[out_index_]->in_[0].data();
+	}
+
+	// The output module's right channel (in_[1]), or nullptr if it has only one
+	// input (a mono patch). The caller mirrors left to right in that case.
+	const float *output_r() const {
+		if (out_index_ < 0 || modules_[out_index_]->nin() < 2) {
+			return nullptr;
+		}
+		return modules_[out_index_]->in_[1].data();
 	}
 
 private:

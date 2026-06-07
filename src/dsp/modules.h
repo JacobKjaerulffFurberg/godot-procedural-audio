@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "adsr.h"
+#include "delay.h"
 #include "filter.h"
 #include "graph_module.h"
 #include "lfo.h"
@@ -202,7 +203,9 @@ public:
 	}
 };
 
-// --- MasterOut: graph reads in_[0] as the final output ------------------------
+// --- MasterOut: graph reads in_[0]/in_[1] as the final stereo output ----------
+// Two inputs (L, R). A patch that only wires in_[0] plays mono (the playback
+// mirrors L to R when no right channel is connected).
 class MasterOutModule : public GraphModule {
 public:
 	void process(int, const VoiceContext &) override {}
@@ -226,83 +229,44 @@ public:
 	}
 };
 
-// --- Delay: mono delay line with damped feedback. params [time, feedback, mix] -
+// --- Delay: stereo ping-pong with damped feedback. params [time, feedback, mix]
+// Mono in -> stereo out (out_[0]=L, out_[1]=R).
 class DelayModule : public GraphModule {
 public:
-	void prepare(double sr) override {
-		sr_ = sr;
-		int max = static_cast<int>(sr * 2.0) + 4;
-		buf_.assign(max, 0.0f);
-		wpos_ = 0;
-		damp_ = 0.0f;
-	}
-	void reset() override {
-		std::fill(buf_.begin(), buf_.end(), 0.0f);
-		damp_ = 0.0f;
-		wpos_ = 0;
-	}
+	void prepare(double sr) override { delay_.prepare(sr, 2.0f); }
 	void process(int n, const VoiceContext &) override {
-		const float mix = params_[2];
-		const float fb = params_[1];
-		const int size = static_cast<int>(buf_.size());
-		int d = static_cast<int>(params_[0] * sr_);
-		if (d < 1) {
-			d = 1;
-		} else if (d >= size) {
-			d = size - 1;
-		}
-		const float a = 1.0f - 0.27f; // fixed high-freq damping in feedback
-		const float *in = in_[0].data();
-		for (int i = 0; i < n; ++i) {
-			int r = wpos_ - d;
-			if (r < 0) {
-				r += size;
-			}
-			const float dl = buf_[r];
-			damp_ += (dl - damp_) * a;
-			buf_[wpos_] = in[i] + damp_ * fb;
-			out_[0][i] = in[i] * (1.0f - mix) + dl * mix;
-			if (++wpos_ >= size) {
-				wpos_ = 0;
-			}
-		}
+		delay_.set_time(params_[0]);
+		delay_.set_feedback(params_[1]);
+		delay_.set_mix(params_[2]);
+		delay_.process_block(in_[0].data(), out_[0].data(), out_[1].data(), n);
 	}
 
 private:
-	double sr_ = 48000.0;
-	std::vector<float> buf_;
-	int wpos_ = 0;
-	float damp_ = 0.0f;
+	StereoDelay delay_;
 };
 
-// --- Reverb: Freeverb fed mono, summed back to mono. params [room, damp, mix] --
+// --- Reverb: Freeverb fed mono -> stereo out (out_[0]=L, out_[1]=R).
+// params [room, damp, mix]
 class ReverbModule : public GraphModule {
 public:
-	void prepare(double sr) override {
-		rv_.prepare(sr);
-		l_.assign(2048, 0.0f);
-		r_.assign(2048, 0.0f);
-	}
+	void prepare(double sr) override { rv_.prepare(sr); }
 	void process(int n, const VoiceContext &) override {
 		rv_.set_room(params_[0]);
 		rv_.set_damp(params_[1]);
 		rv_.set_width(1.0f);
 		rv_.set_mix(params_[2]);
 		const float *in = in_[0].data();
+		float *L = out_[0].data();
+		float *R = out_[1].data();
 		for (int i = 0; i < n; ++i) {
-			l_[i] = in[i];
-			r_[i] = in[i];
+			L[i] = in[i];
+			R[i] = in[i];
 		}
-		rv_.process_block(l_.data(), r_.data(), n);
-		for (int i = 0; i < n; ++i) {
-			out_[0][i] = (l_[i] + r_[i]) * 0.5f;
-		}
+		rv_.process_block(L, R, n); // wet/dry mix happens in-place
 	}
 
 private:
 	Freeverb rv_;
-	std::vector<float> l_;
-	std::vector<float> r_;
 };
 
 // --- Voices: the voice boundary. Has a MIDI input (used only by the engine's
@@ -335,9 +299,9 @@ inline GraphModule *make_module(int type, int max_block) {
 		case MOD_OUTPUT: m = new OutputModule(); nin = 1; nout = 0; break;
 		case MOD_VOICES: m = new VoicesModule(); nin = 1; nout = 3; break;
 		case MOD_MASTER_IN: m = new MasterInModule(); nin = 0; nout = 1; break;
-		case MOD_DELAY: m = new DelayModule(); nin = 1; nout = 1; break;
-		case MOD_REVERB: m = new ReverbModule(); nin = 1; nout = 1; break;
-		case MOD_MASTER_OUT: m = new MasterOutModule(); nin = 1; nout = 0; break;
+		case MOD_DELAY: m = new DelayModule(); nin = 1; nout = 2; break;
+		case MOD_REVERB: m = new ReverbModule(); nin = 1; nout = 2; break;
+		case MOD_MASTER_OUT: m = new MasterOutModule(); nin = 2; nout = 0; break;
 		case MOD_SCOPE: m = new ScopeModule(); nin = 1; nout = 1; break;
 		// Control/MIDI modules are singletons handled by the engine, not the voice graph.
 		case MOD_KEYBOARD: return nullptr;

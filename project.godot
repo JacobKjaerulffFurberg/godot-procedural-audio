@@ -10,7 +10,7 @@ config_version=5
 
 [application]
 
-config/name="dsp"
+config/name="Procedural Audio (demo)"
 run/main_scene="res://patcher.tscn"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 config/icon="res://icon.svg"

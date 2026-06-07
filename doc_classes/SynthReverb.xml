@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="SynthReverb" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 	<brief_description>Master-section reverb handle.</brief_description>
-	<description>Typed handle for a reverb module (Freeverb). Lives in the master FX section (post voice-mix) so its tail rings out independently of the voices. Returned by [method SynthEngine.add_reverb].</description>
+	<description>Typed handle for a reverb module (Freeverb). Lives in the master FX section (post voice-mix) so its tail rings out independently of the voices. Takes a mono input and produces a decorrelated stereo pair: output port 0 is the left channel, port 1 is the right. Returned by [method SynthEngine.add_reverb].</description>
 	<tutorials></tutorials>
 	<members>
 		<member name="room" type="float" setter="set_room" getter="get_room" default="0.6">Room size (0..1).</member>

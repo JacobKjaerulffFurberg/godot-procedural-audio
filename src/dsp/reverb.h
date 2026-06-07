@@ -3,6 +3,8 @@
 
 #include <vector>
 
+#include "denorm.h"
+
 namespace synth {
 
 // Freeverb (Schroeder/Moorer): 8 parallel comb filters + 4 series allpasses per
@@ -24,7 +26,7 @@ public:
 
 	inline float process(float input) {
 		float output = buf_[idx_];
-		store_ = output * damp2_ + store_ * damp1_;
+		store_ = flush_denorm(output * damp2_ + store_ * damp1_);
 		buf_[idx_] = input + store_ * feedback_;
 		if (++idx_ >= static_cast<int>(buf_.size())) {
 			idx_ = 0;

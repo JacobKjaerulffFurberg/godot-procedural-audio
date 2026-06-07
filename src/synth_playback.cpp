@@ -397,6 +397,10 @@ void SynthPlayback::drain_commands() {
 }
 
 int32_t SynthPlayback::_mix(AudioFrame *p_buffer, float p_rate_scale, int32_t p_frames) {
+	// Flush denormals on the audio thread (MXCSR is per-thread) so reverb/delay
+	// tails never drop into the denormal CPU pit.
+	synth::enable_flush_denormals();
+
 	drain_commands();
 
 	// Apply structural / routing changes once, after the whole command batch.
@@ -629,7 +633,6 @@ int32_t SynthPlayback::_mix(AudioFrame *p_buffer, float p_rate_scale, int32_t p_
 		}
 
 		// Master FX section: run the master graph once on the summed mix.
-		const float *final_buf = mix_buf.data();
 		VoiceContext mctx;
 		mctx.sr = sample_rate;
 		mctx.master_in = mix_buf.data();
@@ -637,17 +640,24 @@ int32_t SynthPlayback::_mix(AudioFrame *p_buffer, float p_rate_scale, int32_t p_
 			mctx.scope = &state->scope;
 		}
 		master_graph->process(n, mctx);
-		const float *mo = master_graph->output();
-		if (mo) {
-			final_buf = mo;
-		}
+		// MasterOut exposes a left (in_[0]) and right (in_[1]) channel; a mono
+		// patch (or no MasterOut at all) falls back to the dry mix on both sides.
+		const float *moL = master_graph->output();
+		const float *moR = master_graph->output_r();
+		const float *bufL = moL ? moL : mix_buf.data();
+		const float *bufR = moR ? moR : bufL;
 
 		const float target_gain = globals[G_MASTER_GAIN];
 		for (int i = 0; i < n; ++i) {
 			gain += (target_gain - gain) * 0.002f;
-			const float s = final_buf[i] * gain;
-			p_buffer[offset + i].left = s;
-			p_buffer[offset + i].right = s;
+			float l = bufL[i] * gain;
+			float r = bufR[i] * gain;
+			// Safety net: a runaway feedback patch can produce NaN/Inf or values
+			// past full scale -> never send those to the speakers.
+			l = !std::isfinite(l) ? 0.0f : (l > 0.999f ? 0.999f : (l < -0.999f ? -0.999f : l));
+			r = !std::isfinite(r) ? 0.0f : (r > 0.999f ? 0.999f : (r < -0.999f ? -0.999f : r));
+			p_buffer[offset + i].left = l;
+			p_buffer[offset + i].right = r;
 		}
 
 		if (seq_playing) {

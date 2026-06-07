@@ -18,7 +18,7 @@ if env["target"] in ["editor", "template_debug"]:
         print("Skipping class-reference docs (godot-cpp lacks doc support).")
 
 libname = "libsynth"
-bindir = "bin"
+bindir = "addons/procedural_audio/bin"
 
 # godot-cpp exposes env["suffix"] like ".windows.template_debug.x86_64"
 # and env["SHLIBSUFFIX"] like ".dll" / ".so" / ".dylib".

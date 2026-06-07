@@ -63,15 +63,15 @@ var CATALOG := {
 				   {"n": "gate", "min": 0.05, "max": 1.0, "def": 0.5}]},
 	# Master FX section (runs once on the summed voices; tails ring out).
 	T_MASTER_IN: {"name": "Master In", "ins": [], "in_t": [], "outs": ["out"], "out_t": [0], "params": []},
-	T_DELAY: {"name": "Delay", "ins": ["in"], "in_t": [0], "outs": ["out"], "out_t": [0],
+	T_DELAY: {"name": "Delay", "ins": ["in"], "in_t": [0], "outs": ["L", "R"], "out_t": [0, 0],
 		"params": [{"n": "time", "min": 0.02, "max": 1.5, "def": 0.33},
 				   {"n": "feedback", "min": 0.0, "max": 0.95, "def": 0.4},
 				   {"n": "mix", "min": 0.0, "max": 1.0, "def": 0.35}]},
-	T_REVERB: {"name": "Reverb", "ins": ["in"], "in_t": [0], "outs": ["out"], "out_t": [0],
+	T_REVERB: {"name": "Reverb", "ins": ["in"], "in_t": [0], "outs": ["L", "R"], "out_t": [0, 0],
 		"params": [{"n": "room", "min": 0.0, "max": 1.0, "def": 0.6},
 				   {"n": "damp", "min": 0.0, "max": 1.0, "def": 0.5},
 				   {"n": "mix", "min": 0.0, "max": 1.0, "def": 0.3}]},
-	T_MASTER_OUT: {"name": "Master Out", "ins": ["in"], "in_t": [0], "outs": [], "out_t": [], "params": []},
+	T_MASTER_OUT: {"name": "Master Out", "ins": ["L", "R"], "in_t": [0, 0], "outs": [], "out_t": [], "params": []},
 	T_SCOPE: {"name": "Scope", "ins": ["in"], "in_t": [0], "outs": ["out"], "out_t": [0], "params": []},
 }
 
@@ -94,6 +94,7 @@ var master_slider: HSlider
 var scope_display: ScopeDisplay
 var save_dialog: FileDialog
 var load_dialog: FileDialog
+var save_synth_dialog: FileDialog
 
 var octave := 0
 var held := {}
@@ -105,11 +106,15 @@ var seq_play_btn: Button
 var bpm_global := 120.0   # one tempo for the whole rack
 var bpm_spin: SpinBox
 
+const MIX_BUS := "Synths"  # all synths route here; carries a brickwall limiter
+var base_master := 0.25    # master level before 1/sqrt(N) gain-staging
+
 # The engine of the synth currently being edited.
 func engine() -> SynthEngine:
 	return synths[current].engine
 
 func _ready() -> void:
+	_setup_mix_bus()
 	_build_ui()
 	_new_synth() # creates + selects the first synth (default patch)
 	print("[rack] ready — play A S D F G H J K L / W E T Y U O P, Z/X octave")
@@ -131,6 +136,7 @@ func _build_ui() -> void:
 	_btn(rack, "Remove", _remove_current)
 	_btn(rack, "Save", func(): save_dialog.popup_centered(Vector2i(700, 500)))
 	_btn(rack, "Load", func(): load_dialog.popup_centered(Vector2i(700, 500)))
+	_btn(rack, "Save Synth", func(): save_synth_dialog.popup_centered(Vector2i(700, 500)))
 	rack.add_child(VSeparator.new())
 	seq_play_btn = _btn(rack, "▶ Play", _toggle_transport)
 	var bl := Label.new(); bl.text = "  BPM"; rack.add_child(bl)
@@ -149,7 +155,15 @@ func _build_ui() -> void:
 	for t in [T_KEYBOARD, T_SEQUENCER, T_MIDI_TRANSPOSE, T_MIDI_ARP, T_VOICES, T_OSC, T_NOISE, T_FILTER, T_ADSR, T_LFO, T_VCA, T_MIXER, T_OUTPUT, T_MASTER_IN, T_DELAY, T_REVERB, T_MASTER_OUT, T_SCOPE]:
 		_btn(bar, CATALOG[t]["name"], _on_add_button.bind(t))
 	bar.add_child(VSeparator.new())
-	master_slider = _global_slider(bar, "master", G_MASTER_GAIN, 0.0, 0.6)
+	var ml := Label.new(); ml.text = "  master"; bar.add_child(ml)
+	master_slider = HSlider.new()
+	master_slider.min_value = 0.0; master_slider.max_value = 0.6; master_slider.value = base_master
+	master_slider.custom_minimum_size = Vector2(84, 0)
+	master_slider.value_changed.connect(func(v):
+		base_master = v
+		_rescale_gains())
+	bar.add_child(master_slider)
+	_btn(bar, "Perf Test +6", _on_perf_test)
 	bar.add_child(VSeparator.new())
 	scope_display = ScopeDisplay.new()
 	scope_display.custom_minimum_size = Vector2(220, 48)
@@ -171,6 +185,8 @@ func _build_ui() -> void:
 	save_dialog.file_selected.connect(_save_rack)
 	load_dialog = _make_dialog(FileDialog.FILE_MODE_OPEN_FILE)
 	load_dialog.file_selected.connect(_load_rack)
+	save_synth_dialog = _make_dialog(FileDialog.FILE_MODE_SAVE_FILE)
+	save_synth_dialog.file_selected.connect(_save_synth)
 
 func _btn(parent: Control, text: String, cb: Callable) -> Button:
 	var b := Button.new()
@@ -197,12 +213,33 @@ func _make_dialog(mode) -> FileDialog:
 	add_child(d)
 	return d
 
+# ================================================================ mix / loudness
+# A dedicated bus with a brickwall limiter so stacking synths never clips.
+func _setup_mix_bus() -> void:
+	if AudioServer.get_bus_index(MIX_BUS) != -1:
+		return
+	var idx := AudioServer.bus_count
+	AudioServer.add_bus(idx)
+	AudioServer.set_bus_name(idx, MIX_BUS)
+	AudioServer.set_bus_send(idx, "Master")
+	var lim := AudioEffectLimiter.new()
+	lim.ceiling_db = -1.0
+	AudioServer.add_bus_effect(idx, lim)
+
+# Gain-stage every synth by 1/sqrt(N) so perceived loudness stays ~constant.
+func _rescale_gains() -> void:
+	var n: int = max(synths.size(), 1)
+	var g: float = base_master / sqrt(float(n))
+	for s in synths:
+		s.engine.set_global(G_MASTER_GAIN, g)
+
 # ================================================================= rack handling
 func _new_synth() -> void:
 	var s := Synth.new("Synth %d" % (synths.size() + 1))
 	s.engine = SynthEngine.new()
 	s.player = AudioStreamPlayer.new()
 	s.player.stream = s.engine
+	s.player.bus = MIX_BUS
 	add_child(s.player)
 	s.player.play()
 	s.patch = _default_patch_data()
@@ -212,6 +249,7 @@ func _new_synth() -> void:
 	s.engine.set_global(G_BPM, bpm_global)
 	if seq_playing:
 		s.engine.seq_play(true)
+	_rescale_gains()
 	_select(synths.size() - 1)
 
 func _remove_current() -> void:
@@ -221,7 +259,53 @@ func _remove_current() -> void:
 	s.player.queue_free()
 	synths.remove_at(current)
 	current = -1
+	_rescale_gains()
 	_select(0)
+
+# ---- performance test: spawn a batch of randomized, sequenced synths ----------
+func _on_perf_test() -> void:
+	for i in range(6):
+		_new_synth_random()
+	if not seq_playing:
+		_toggle_transport()
+	_rebuild_synth_list()
+	print("[perf] now ", synths.size(), " synths playing")
+
+func _new_synth_random() -> void:
+	var s := Synth.new("Rnd %d" % (synths.size() + 1))
+	s.engine = SynthEngine.new()
+	s.player = AudioStreamPlayer.new()
+	s.player.stream = s.engine
+	s.player.bus = MIX_BUS
+	add_child(s.player)
+	s.player.play()
+	s.patch = _default_patch_data()
+	_randomize_patch_data(s.patch)
+	synths.append(s)
+	_connect_engine_signal(s)
+	_realize_engine(s)
+	s.engine.set_global(G_BPM, bpm_global)
+	if seq_playing:
+		s.engine.seq_play(true)
+	_rescale_gains()
+
+func _randomize_patch_data(d: Dictionary) -> void:
+	var scale := [60, 62, 63, 65, 67, 68, 70, 72]
+	for m in d["modules"]:
+		match int(m["type"]):
+			T_OSC:
+				m["params"] = [randi() % 3, randi_range(-12, 12), 0.0]
+			T_FILTER:
+				m["params"] = [randf_range(300.0, 6000.0), randf_range(0.1, 0.7), 0.0]
+			T_ADSR:
+				m["params"] = [0.0, randf_range(0.005, 0.2), 0.0, randf_range(0.05, 0.4), randf_range(0.3, 0.9), randf_range(0.1, 0.7)]
+			T_REVERB:
+				m["params"] = [randf_range(0.3, 0.8), 0.5, randf_range(0.1, 0.4)]
+			T_SEQUENCER:
+				var steps := []
+				for i in range(SEQ_STEPS):
+					steps.append({"on": randf() < 0.6, "note": scale[randi() % scale.size()] + (randi() % 3 - 1) * 12})
+				m["seq"] = {"gate": randf_range(0.3, 0.8), "swing": randf_range(0.0, 0.4), "steps": steps}
 
 func _select(i: int) -> void:
 	if i < 0 or i >= synths.size():
@@ -287,8 +371,9 @@ func _default_patch_data() -> Dictionary:
 			[5, 0, 7, 1], # ADSR -> VCA.cv
 			[7, 0, 8, 0], # VCA -> Output
 			[9, 0, 10, 0], # MasterIn -> Reverb
-			[10, 0, 12, 0], # Reverb -> Scope
-			[12, 0, 11, 0], # Scope -> MasterOut
+			[10, 0, 12, 0], # Reverb L -> Scope
+			[12, 0, 11, 0], # Scope    -> MasterOut L
+			[10, 1, 11, 1], # Reverb R -> MasterOut R
 		],
 	}
 
@@ -329,7 +414,7 @@ func _capture_patch() -> Dictionary:
 		conns.append([_id(c["from_node"]), int(c["from_port"]), _id(c["to_node"]), int(c["to_port"])])
 	return {
 		"next_id": next_id,
-		"globals": [[G_MASTER_GAIN, master_slider.value]],
+		"globals": [],
 		"modules": modules,
 		"connections": conns,
 	}
@@ -345,9 +430,6 @@ func _build_ui_from_data(d: Dictionary) -> void:
 		_make_node(int(m["type"]), int(m["id"]), Vector2(m["pos"][0], m["pos"][1]), m["params"], m.get("seq", null))
 	for c in d["connections"]:
 		graph.connect_node("M%d" % int(c[0]), int(c[1]), "M%d" % int(c[2]), int(c[3]))
-	for g in d["globals"]:
-		match int(g[0]):
-			G_MASTER_GAIN: master_slider.set_value_no_signal(float(g[1]))
 
 # ================================================================== node factory
 func _make_node(type: int, id: int, pos: Vector2, params = null, seqdata = null) -> SynthModule:
@@ -457,7 +539,7 @@ func _on_delete_nodes(names: Array) -> void:
 func _save_rack(path: String) -> void:
 	if current >= 0:
 		synths[current].patch = _capture_patch()
-	var rack := {"current": current, "bpm": bpm_global, "synths": []}
+	var rack := {"current": current, "bpm": bpm_global, "master": base_master, "synths": []}
 	for s in synths:
 		rack["synths"].append({"name": s.synth_name, "armed": s.armed, "patch": s.patch})
 	var f := FileAccess.open(path, FileAccess.WRITE)
@@ -467,6 +549,19 @@ func _save_rack(path: String) -> void:
 	f.store_string(JSON.stringify(rack, "\t"))
 	f.close()
 	print("[rack] saved ", path)
+
+# Save just the current synth's patch (for use in gameplay via SynthPatch).
+func _save_synth(path: String) -> void:
+	if current < 0:
+		return
+	var d := _capture_patch()
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		push_error("could not write " + path)
+		return
+	f.store_string(JSON.stringify(d, "\t"))
+	f.close()
+	print("[synth] saved patch -> ", path)
 
 func _load_rack(path: String) -> void:
 	var f := FileAccess.open(path, FileAccess.READ)
@@ -487,6 +582,7 @@ func _load_rack(path: String) -> void:
 		s.engine = SynthEngine.new()
 		s.player = AudioStreamPlayer.new()
 		s.player.stream = s.engine
+		s.player.bus = MIX_BUS
 		add_child(s.player)
 		s.player.play()
 		s.armed = bool(entry["armed"])
@@ -496,8 +592,11 @@ func _load_rack(path: String) -> void:
 		_realize_engine(s)
 	bpm_global = float(rack.get("bpm", 120.0))
 	bpm_spin.set_value_no_signal(bpm_global)
+	base_master = float(rack.get("master", 0.25))
+	master_slider.set_value_no_signal(base_master)
 	for s in synths:
 		s.engine.set_global(G_BPM, bpm_global)
+	_rescale_gains()
 	_select(int(rack.get("current", 0)))
 	print("[rack] loaded ", path, " (", synths.size(), " synths)")
 
@@ -577,8 +676,8 @@ func _connect_engine_signal(s: Synth) -> void:
 		_on_seq_step(sname, seq_id, step, note))
 
 func _on_seq_step(sname: String, seq_id: int, step: int, note: int) -> void:
+	# Re-emit for gameplay; no print (would flood with many synths).
 	sequencer_step.emit(sname, seq_id, step, note)
-	print("[trigger] %s  seq#%d  step %d  note %d" % [sname, seq_id, step, note])
 
 # ======================================================================= playing
 func _midi(semi: int) -> int:

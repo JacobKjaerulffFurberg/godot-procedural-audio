@@ -1,0 +1,16 @@
+[configuration]
+
+entry_symbol = "synth_library_init"
+compatibility_minimum = "4.5"
+reloadable = true
+
+[libraries]
+
+windows.debug.x86_64 = "res://addons/procedural_audio/bin/libsynth.windows.template_debug.x86_64.dll"
+windows.release.x86_64 = "res://addons/procedural_audio/bin/libsynth.windows.template_release.x86_64.dll"
+linux.debug.x86_64 = "res://addons/procedural_audio/bin/libsynth.linux.template_debug.x86_64.so"
+linux.release.x86_64 = "res://addons/procedural_audio/bin/libsynth.linux.template_release.x86_64.so"
+macos.debug = "res://addons/procedural_audio/bin/libsynth.macos.template_debug.framework"
+macos.release = "res://addons/procedural_audio/bin/libsynth.macos.template_release.framework"
+web.debug.wasm32 = "res://addons/procedural_audio/bin/libsynth.web.template_debug.wasm32.wasm"
+web.release.wasm32 = "res://addons/procedural_audio/bin/libsynth.web.template_release.wasm32.wasm"

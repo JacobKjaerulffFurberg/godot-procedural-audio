@@ -4,3 +4,22 @@
 
 # Personal Claude Code settings
 .claude/settings.local.json
+
+# SCons / C++ build artifacts
+*.o
+*.os
+*.obj
+*.obj.import
+*.gen.cpp
+src/gen/
+.sconsign.dblite
+
+# Linker side-products (keep the shipped .dll/.so/.dylib/.wasm in bin/)
+*.exp
+*.lib
+**/bin/~*
+
+# Godot export output + local archives
+/build/
+*.7z
+*.zip
