@@ -10,8 +10,9 @@ instructions.
 |------|---------|
 | `procedural_audio.gdextension` | Loads the native library (auto-discovered by Godot). |
 | `bin/` | Prebuilt binaries (Windows, Linux, macOS, Web). |
-| `synth_patch.gd` (`SynthPatch`) | Build / realize / load a patch into a `SynthEngine` without any UI. |
-| `world_synth.gd` (`WorldSynth`) | An `AudioStreamPlayer2D` that hosts a self-contained synth, spatialised by position. |
+| `synth_patch.gd` (`SynthPatch`) | Build a preset voice (`DEFAULT/BASS/PLUCK/LEAD/BELL/CHIP/ZAP`), or realize/load a custom patch, into a `SynthEngine` without any UI. |
+| `synth_clock.gd` (`SynthClock`) | One global transport: keeps engines tempo-synced and emits `beat`/`step`/`bar` signals for gameplay. |
+| `world_synth.gd` (`WorldSynth`) | An `AudioStreamPlayer2D` that hosts a self-contained synth (pick a preset in the inspector), spatialised by position. |
 | `scope_display.gd` (`ScopeDisplay`) | A tiny `Control` oscilloscope widget for a Scope module's output. |
 
 ## API

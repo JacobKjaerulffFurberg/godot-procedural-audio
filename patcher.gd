@@ -98,6 +98,19 @@ var perf_label: Label
 # Live cable activity. _midi_pulse maps a Sequencer/Arp module id -> a 0..1 pulse
 # (set on its step event, decayed each frame) for the currently-displayed synth.
 var _midi_pulse := {}
+
+# --- undo / redo (snapshot-based, per displayed synth) ------------------------
+# Each stack entry is a full patch dict (_capture_patch). Structural edits snapshot
+# immediately; parameter/move edits coalesce into one step after a short idle.
+const MAX_UNDO := 64
+var _undo_stack: Array = []
+var _redo_stack: Array = []
+var _baseline: Dictionary = {}   # current clean snapshot (what undo restores FROM)
+var _param_pending := false      # an uncommitted parameter/move burst
+var _param_idle := 0.0           # seconds until the burst commits
+var _loading := false            # rebuilding UI from data: ignore edit signals
+var undo_btn: Button
+var redo_btn: Button
 var save_dialog: FileDialog
 var load_dialog: FileDialog
 var save_synth_dialog: FileDialog
@@ -107,9 +120,8 @@ var held := {}
 
 # --- transport (global play/stop; each Sequencer node owns its pattern in C++) ---
 const SEQ_STEPS := 16
-var seq_playing := false
+var clock: SynthClock      # the shared, app-wide transport (SynthClock.global())
 var seq_play_btn: Button
-var bpm_global := 120.0   # one tempo for the whole rack
 var bpm_spin: SpinBox
 
 const MIX_BUS := "Synths"  # all synths route here; carries a brickwall limiter
@@ -120,10 +132,19 @@ func engine() -> SynthEngine:
 	return synths[current].engine
 
 func _ready() -> void:
+	clock = SynthClock.global()   # one shared transport for the whole rack
+	clock.bpm = 120.0
 	_setup_mix_bus()
 	_build_ui()
 	_new_synth() # creates + selects the first synth (default patch)
+	seq_play_btn.text = "■ Stop" if clock.playing else "▶ Play"
 	print("[rack] ready — play A S D F G H J K L / W E T Y U O P, Z/X octave")
+
+func _exit_tree() -> void:
+	# Leave the shared clock clean when the rack scene closes.
+	if is_instance_valid(clock):
+		for s in synths:
+			clock.unregister(s.engine)
 
 # ================================================================ UI scaffolding
 func _build_ui() -> void:
@@ -144,14 +165,14 @@ func _build_ui() -> void:
 	_btn(rack, "Load", func(): load_dialog.popup_centered(Vector2i(700, 500)))
 	_btn(rack, "Save Synth", func(): save_synth_dialog.popup_centered(Vector2i(700, 500)))
 	rack.add_child(VSeparator.new())
+	undo_btn = _btn(rack, "↶ Undo", _undo); undo_btn.tooltip_text = "Undo (Ctrl+Z)"
+	redo_btn = _btn(rack, "↷ Redo", _redo); redo_btn.tooltip_text = "Redo (Ctrl+Shift+Z)"
+	rack.add_child(VSeparator.new())
 	seq_play_btn = _btn(rack, "▶ Play", _toggle_transport)
 	var bl := Label.new(); bl.text = "  BPM"; rack.add_child(bl)
 	bpm_spin = SpinBox.new()
-	bpm_spin.min_value = 20; bpm_spin.max_value = 300; bpm_spin.value = bpm_global
-	bpm_spin.value_changed.connect(func(v):
-		bpm_global = v
-		for s in synths:
-			s.engine.set_global(G_BPM, v))
+	bpm_spin.min_value = 20; bpm_spin.max_value = 300; bpm_spin.value = clock.bpm
+	bpm_spin.value_changed.connect(func(v): clock.bpm = v)
 	rack.add_child(bpm_spin)
 
 	# Row 2: module palette + per-synth globals.
@@ -263,9 +284,7 @@ func _new_synth() -> void:
 	synths.append(s)
 	_connect_engine_signal(s)
 	_realize_engine(s)
-	s.engine.set_global(G_BPM, bpm_global)
-	if seq_playing:
-		s.engine.seq_play(true)
+	clock.register(s.engine)   # shares tempo + starts in sync if playing
 	_rescale_gains()
 	_select(synths.size() - 1)
 
@@ -273,6 +292,7 @@ func _remove_current() -> void:
 	if synths.size() <= 1 or current < 0:
 		return
 	var s: Synth = synths[current]
+	clock.unregister(s.engine)
 	s.player.queue_free()
 	synths.remove_at(current)
 	current = -1
@@ -288,7 +308,7 @@ func _on_perf_spawn() -> void:
 	while synths.size() < target and guard < 500:
 		_new_synth_random()
 		guard += 1
-	if not seq_playing:
+	if not clock.playing:
 		_toggle_transport()
 	_rebuild_synth_list()
 	print("[perf] now ", synths.size(), " synths playing")
@@ -297,6 +317,7 @@ func _on_perf_spawn() -> void:
 func _on_perf_clear() -> void:
 	while synths.size() > 1:
 		var s: Synth = synths.pop_back()
+		clock.unregister(s.engine)
 		s.player.queue_free()
 	current = -1
 	_rescale_gains()
@@ -317,9 +338,7 @@ func _new_synth_random() -> void:
 	synths.append(s)
 	_connect_engine_signal(s)
 	_realize_engine(s)
-	s.engine.set_global(G_BPM, bpm_global)
-	if seq_playing:
-		s.engine.seq_play(true)
+	clock.register(s.engine)
 	_rescale_gains()
 
 func _randomize_patch_data(d: Dictionary) -> void:
@@ -349,6 +368,7 @@ func _select(i: int) -> void:
 	_midi_pulse.clear()
 	_build_ui_from_data(synths[i].patch)
 	_rebuild_synth_list()
+	_reset_history()   # undo history is per displayed synth
 
 func _rebuild_synth_list() -> void:
 	for c in synth_list.get_children():
@@ -516,10 +536,12 @@ func _make_node(type: int, id: int, pos: Vector2, params = null, seqdata = null)
 		spin.custom_minimum_size = Vector2(78, 0)
 		sl.value_changed.connect(func(v):
 			spin.set_value_no_signal(v)
-			handle.set_param(pname, v))
+			handle.set_param(pname, v)
+			_mark_param_edit())
 		spin.value_changed.connect(func(v):
 			sl.set_value_no_signal(v)
-			handle.set_param(pname, v))
+			handle.set_param(pname, v)
+			_mark_param_edit())
 		if params != null and pi < params.size():
 			sl.set_value_no_signal(float(params[pi]))
 			spin.set_value_no_signal(float(params[pi]))
@@ -528,6 +550,7 @@ func _make_node(type: int, id: int, pos: Vector2, params = null, seqdata = null)
 		spins.append(spin)
 	gn.set_meta("spins", spins)
 
+	gn.position_offset_changed.connect(_mark_param_edit)  # dragging a node is undoable
 	graph.add_child(gn)
 	return handle
 
@@ -542,6 +565,7 @@ func _id(node_name) -> int:
 	return int(str(node_name).substr(1))
 
 func _on_add_button(type: int) -> void:
+	_begin_structural_edit()
 	var id := next_id
 	next_id += 1
 	engine().add_module(id, type)
@@ -549,16 +573,22 @@ func _on_add_button(type: int) -> void:
 	var handle := _make_node(type, id, pos)
 	if type == T_SEQUENCER:
 		_push_node_seq(handle as SynthSequencer, _default_seq())
+	_after_edit()
 
 func _on_connection_request(from: StringName, from_port: int, to: StringName, to_port: int) -> void:
+	_begin_structural_edit()
 	graph.connect_node(from, from_port, to, to_port)
 	engine().connect_ports(_id(from), from_port, _id(to), to_port)
+	_after_edit()
 
 func _on_disconnection_request(from: StringName, from_port: int, to: StringName, to_port: int) -> void:
+	_begin_structural_edit()
 	graph.disconnect_node(from, from_port, to, to_port)
 	engine().disconnect_ports(_id(from), from_port, _id(to), to_port)
+	_after_edit()
 
 func _on_delete_nodes(names: Array) -> void:
+	_begin_structural_edit()
 	for nm in names:
 		var node := graph.get_node_or_null(NodePath(str(nm)))
 		if node == null:
@@ -568,12 +598,150 @@ func _on_delete_nodes(names: Array) -> void:
 				graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
 		engine().remove_module(_id(nm))
 		node.queue_free()
+	_after_edit()
+
+# ===================================================================== undo/redo
+# Snapshot the patch before a discrete (add/delete/connect/disconnect) edit.
+func _begin_structural_edit() -> void:
+	if current < 0:
+		return
+	_flush_param_edit()             # commit any pending slider/move burst first
+	_commit_undo(_baseline)         # _baseline is the clean pre-edit state
+
+# Refresh the baseline after any committed edit.
+func _after_edit() -> void:
+	if current < 0:
+		return
+	_baseline = _capture_patch()
+	_update_undo_buttons()
+
+# Mark a parameter/move change; coalesces a drag into one undo step (see _process).
+func _mark_param_edit() -> void:
+	if _loading or current < 0:
+		return
+	if not _param_pending:
+		_param_pending = true       # _baseline still holds the pre-burst state
+		_update_undo_buttons()
+	_param_idle = 0.5
+
+func _flush_param_edit() -> void:
+	if not _param_pending:
+		return
+	_param_pending = false
+	_commit_undo(_baseline)
+	_baseline = _capture_patch()
+	_update_undo_buttons()
+
+func _commit_undo(snapshot: Dictionary) -> void:
+	_undo_stack.push_back(snapshot)
+	if _undo_stack.size() > MAX_UNDO:
+		_undo_stack.pop_front()
+	_redo_stack.clear()
+
+func _undo() -> void:
+	_flush_param_edit()
+	if _undo_stack.is_empty():
+		return
+	var from := _capture_patch()
+	_redo_stack.push_back(from)
+	var prev: Dictionary = _undo_stack.pop_back()
+	_restore(from, prev)
+	_baseline = prev
+	_update_undo_buttons()
+
+func _redo() -> void:
+	_flush_param_edit()   # a pending edit starts a new branch, invalidating redo
+	if _redo_stack.is_empty():
+		return
+	var from := _capture_patch()
+	_undo_stack.push_back(from)
+	var nxt: Dictionary = _redo_stack.pop_back()
+	_restore(from, nxt)
+	_baseline = nxt
+	_update_undo_buttons()
+
+# Move the current synth from one patch snapshot to another. Applies only the
+# DELTA to the engine (so unchanged modules keep their runtime state — e.g. a
+# running Sequencer's clock isn't reset), then rebuilds the visual graph.
+func _restore(from: Dictionary, to: Dictionary) -> void:
+	_loading = true
+	_apply_patch_diff(synths[current].engine, from, to)
+	synths[current].patch = to.duplicate(true)
+	_build_ui_from_data(synths[current].patch)
+	_loading = false
+
+func _conn_key(c) -> String:
+	return "%d:%d>%d:%d" % [int(c[0]), int(c[1]), int(c[2]), int(c[3])]
+
+func _apply_module_params(h: SynthModule, mtype: int, m: Dictionary) -> void:
+	var params = m.get("params", [])
+	var info = CATALOG[mtype]
+	for pi in range(min(params.size(), info["params"].size())):
+		h.set_param(info["params"][pi]["n"], float(params[pi]))
+	if mtype == T_SEQUENCER and m.has("seq"):
+		_push_node_seq(h as SynthSequencer, m["seq"])  # updates pattern, not the clock
+
+# Bring [param e] from patch [param from] to patch [param to] with the minimum set
+# of add/remove/connect/disconnect/set_param commands.
+func _apply_patch_diff(e: SynthEngine, from: Dictionary, to: Dictionary) -> void:
+	var from_mods := {}
+	for m in from.get("modules", []):
+		from_mods[int(m["id"])] = m
+	var to_mods := {}
+	for m in to.get("modules", []):
+		to_mods[int(m["id"])] = m
+	var from_conns := {}
+	for c in from.get("connections", []):
+		from_conns[_conn_key(c)] = c
+	var to_conns := {}
+	for c in to.get("connections", []):
+		to_conns[_conn_key(c)] = c
+
+	# Disconnect cables that are gone, then remove modules that are gone.
+	for k in from_conns:
+		if not to_conns.has(k):
+			var c = from_conns[k]
+			e.disconnect_ports(int(c[0]), int(c[1]), int(c[2]), int(c[3]))
+	for id in from_mods:
+		if not to_mods.has(id):
+			e.remove_module(int(id))
+	# Add new modules (with their params), update params on modules that changed.
+	for id in to_mods:
+		var m = to_mods[id]
+		var mtype := int(m["type"])
+		if not from_mods.has(id):
+			var h := e.add_module(int(id), mtype)
+			_apply_module_params(h, mtype, m)
+		elif from_mods[id].get("params", []) != m.get("params", []) \
+				or from_mods[id].get("seq", null) != m.get("seq", null):
+			_apply_module_params(e.make_handle(int(id), mtype), mtype, m)
+	# Add new cables.
+	for k in to_conns:
+		if not from_conns.has(k):
+			var c = to_conns[k]
+			e.connect_ports(int(c[0]), int(c[1]), int(c[2]), int(c[3]))
+	# Globals.
+	for g in to.get("globals", []):
+		e.set_global(int(g[0]), float(g[1]))
+
+func _reset_history() -> void:
+	_undo_stack.clear()
+	_redo_stack.clear()
+	_param_pending = false
+	_baseline = _capture_patch() if current >= 0 else {}
+	_update_undo_buttons()
+
+func _update_undo_buttons() -> void:
+	if undo_btn:
+		undo_btn.disabled = _undo_stack.is_empty() and not _param_pending
+	if redo_btn:
+		redo_btn.disabled = _redo_stack.is_empty()
 
 # ================================================================== save / load
 func _save_rack(path: String) -> void:
 	if current >= 0:
 		synths[current].patch = _capture_patch()
-	var rack := {"current": current, "bpm": bpm_global, "master": base_master, "synths": []}
+	var rack := {"current": current, "bpm": clock.bpm, "master": base_master, "synths": []}
 	for s in synths:
 		rack["synths"].append({"name": s.synth_name, "armed": s.armed, "patch": s.patch})
 	var f := FileAccess.open(path, FileAccess.WRITE)
@@ -608,9 +776,12 @@ func _load_rack(path: String) -> void:
 		push_error("invalid rack file")
 		return
 	for s in synths:
+		clock.unregister(s.engine)
 		s.player.queue_free()
 	synths.clear()
 	current = -1
+	clock.bpm = float(rack.get("bpm", 120.0))
+	bpm_spin.set_value_no_signal(clock.bpm)
 	for entry in rack["synths"]:
 		var s := Synth.new(str(entry["name"]))
 		s.engine = SynthEngine.new()
@@ -624,12 +795,9 @@ func _load_rack(path: String) -> void:
 		synths.append(s)
 		_connect_engine_signal(s)
 		_realize_engine(s)
-	bpm_global = float(rack.get("bpm", 120.0))
-	bpm_spin.set_value_no_signal(bpm_global)
+		clock.register(s.engine)
 	base_master = float(rack.get("master", 0.25))
 	master_slider.set_value_no_signal(base_master)
-	for s in synths:
-		s.engine.set_global(G_BPM, bpm_global)
 	_rescale_gains()
 	_select(int(rack.get("current", 0)))
 	print("[rack] loaded ", path, " (", synths.size(), " synths)")
@@ -649,12 +817,12 @@ func _build_seq_body(gn: GraphNode, seq: SynthSequencer, sd: Dictionary) -> void
 	var gl := Label.new(); gl.text = "gate"; ctl.add_child(gl)
 	var gate := HSlider.new()
 	gate.min_value = 0.05; gate.max_value = 1.0; gate.value = sd["gate"]; gate.custom_minimum_size = Vector2(60, 0)
-	gate.value_changed.connect(func(v): seq.set_gate(v))
+	gate.value_changed.connect(func(v): seq.set_gate(v); _mark_param_edit())
 	ctl.add_child(gate)
 	var swl := Label.new(); swl.text = "swing"; ctl.add_child(swl)
 	var sw := HSlider.new()
 	sw.min_value = 0.0; sw.max_value = 0.75; sw.value = sd["swing"]; sw.custom_minimum_size = Vector2(60, 0)
-	sw.value_changed.connect(func(v): seq.set_swing(v))
+	sw.value_changed.connect(func(v): seq.set_swing(v); _mark_param_edit())
 	ctl.add_child(sw)
 	gn.add_child(ctl)
 
@@ -674,8 +842,8 @@ func _build_seq_body(gn: GraphNode, seq: SynthSequencer, sd: Dictionary) -> void
 		grid.add_child(cell)
 		checks.append(chk); notes.append(nt)
 		var idx := i
-		chk.toggled.connect(func(on): seq.set_step(idx, on, int(nt.value)))
-		nt.value_changed.connect(func(v): seq.set_step(idx, chk.button_pressed, int(v)))
+		chk.toggled.connect(func(on): seq.set_step(idx, on, int(nt.value)); _mark_param_edit())
+		nt.value_changed.connect(func(v): seq.set_step(idx, chk.button_pressed, int(v)); _mark_param_edit())
 	gn.add_child(grid)
 	gn.set_meta("seqctl", {"gate": gate, "swing": sw, "checks": checks, "notes": notes})
 
@@ -692,15 +860,21 @@ func _push_node_seq(seq: SynthSequencer, sd: Dictionary) -> void:
 		seq.set_step(i, bool(sd["steps"][i]["on"]), int(sd["steps"][i]["note"]))
 
 func _toggle_transport() -> void:
-	seq_playing = not seq_playing
-	seq_play_btn.text = "■ Stop" if seq_playing else "▶ Play"
-	for s in synths:
-		s.engine.seq_play(seq_playing)
+	if clock.playing:
+		clock.stop()
+	else:
+		clock.play()
+	seq_play_btn.text = "■ Stop" if clock.playing else "▶ Play"
 
 # Drain audio-thread events each frame so engines can emit their step signals.
 func _process(delta: float) -> void:
 	for s in synths:
 		s.engine.poll_events()
+	# Commit a parameter/move burst once the user has paused.
+	if _param_pending:
+		_param_idle -= delta
+		if _param_idle <= 0.0:
+			_flush_param_edit()
 	_update_perf()
 	if current < 0:
 		return
@@ -789,6 +963,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var kc: int = event.keycode
 	if event.pressed:
+		if event.ctrl_pressed:
+			if kc == KEY_Z and event.shift_pressed:
+				_redo()
+			elif kc == KEY_Z:
+				_undo()
+			elif kc == KEY_Y:
+				_redo()
+			return
 		if KEYMAP.has(kc):
 			var m := _midi(KEYMAP[kc])
 			held[kc] = m

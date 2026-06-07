@@ -16,17 +16,19 @@ enum Preset {
 	ZAP,     ## Filtered noise burst — lasers, hits, explosions.
 }
 
-## Build a preset voice into [param engine]. Then play it: e.g.
+## Build a preset voice into [param engine] and return its module handles (keys:
+## keyboard, voices, osc, noise, mixer, env, filter, vca, output, reverb) so you
+## can tweak or extend it. Then play it: e.g.
 ## [code]engine.note_on(72); await get_tree().create_timer(0.2).timeout; engine.note_off(72)[/code].
-static func build(engine: SynthEngine, preset: Preset = Preset.DEFAULT) -> void:
+static func build(engine: SynthEngine, preset: Preset = Preset.DEFAULT) -> Dictionary:
 	match preset:
-		Preset.BASS: build_bass(engine)
-		Preset.PLUCK: build_pluck(engine)
-		Preset.LEAD: build_lead(engine)
-		Preset.BELL: build_bell(engine)
-		Preset.CHIP: build_chip(engine)
-		Preset.ZAP: build_zap(engine)
-		_: build_default(engine)
+		Preset.BASS: return build_bass(engine)
+		Preset.PLUCK: return build_pluck(engine)
+		Preset.LEAD: return build_lead(engine)
+		Preset.BELL: return build_bell(engine)
+		Preset.CHIP: return build_chip(engine)
+		Preset.ZAP: return build_zap(engine)
+		_: return build_default(engine)
 
 # Build the shared voice skeleton and return its handles. Signal path:
 #   Keyboard -> Voices -> (Osc + Noise -> Mixer) -> Filter -> VCA -> Output
@@ -65,31 +67,34 @@ static func _skeleton(engine: SynthEngine) -> Dictionary:
 	}
 
 # A balanced saw lead with a little reverb (the original default voice).
-static func build_default(engine: SynthEngine) -> void:
+static func build_default(engine: SynthEngine) -> Dictionary:
 	var n := _skeleton(engine)
 	n.osc.waveform = 1                       # saw
 	n.filter.cutoff = 1800.0; n.filter.resonance = 0.3
 	n.env.attack = 0.005; n.env.decay = 0.15; n.env.sustain = 0.75; n.env.release = 0.3
 	n.reverb.mix = 0.25
+	return n
 
 # Deep, punchy square bass.
-static func build_bass(engine: SynthEngine) -> void:
+static func build_bass(engine: SynthEngine) -> Dictionary:
 	var n := _skeleton(engine)
 	n.osc.waveform = 2; n.osc.tune = -12.0   # square, an octave down
 	n.filter.cutoff = 600.0; n.filter.resonance = 0.4
 	n.env.attack = 0.002; n.env.decay = 0.18; n.env.sustain = 0.4; n.env.release = 0.1
 	n.reverb.mix = 0.0
+	return n
 
 # Short plucky stab — pickups, blips, menu moves.
-static func build_pluck(engine: SynthEngine) -> void:
+static func build_pluck(engine: SynthEngine) -> Dictionary:
 	var n := _skeleton(engine)
 	n.osc.waveform = 1
 	n.filter.cutoff = 2600.0; n.filter.resonance = 0.5
 	n.env.attack = 0.002; n.env.decay = 0.13; n.env.sustain = 0.0; n.env.release = 0.12
 	n.reverb.mix = 0.15
+	return n
 
 # Sustained saw lead with gentle vibrato (an LFO into the oscillator's FM input).
-static func build_lead(engine: SynthEngine) -> void:
+static func build_lead(engine: SynthEngine) -> Dictionary:
 	var n := _skeleton(engine)
 	n.osc.waveform = 1
 	n.filter.cutoff = 3000.0; n.filter.resonance = 0.25
@@ -98,30 +103,34 @@ static func build_lead(engine: SynthEngine) -> void:
 	var lfo := engine.add_lfo(); lfo.rate = 5.5
 	lfo.connect_to(n.osc, SynthModule.OUT, SynthModule.FM)
 	n.osc.fm_amount = 6.0                    # subtle pitch wobble
+	return n
 
 # Sine bell with a long tail — coins, chimes, rewards.
-static func build_bell(engine: SynthEngine) -> void:
+static func build_bell(engine: SynthEngine) -> Dictionary:
 	var n := _skeleton(engine)
 	n.osc.waveform = 0; n.osc.tune = 12.0    # sine, an octave up
 	n.filter.cutoff = 6000.0; n.filter.resonance = 0.1
-	n.env.attack = 0.001; n.env.decay = 0.6; n.env.sustain = 0.2; n.env.release = 1.4
+	n.env.attack = 0.005; n.env.decay = 0.3; n.env.sustain = 0.2; n.env.release =.2
 	n.reverb.mix = 0.4
+	return n
 
 # Raw square wave with the filter wide open — 8-bit / chiptune.
-static func build_chip(engine: SynthEngine) -> void:
+static func build_chip(engine: SynthEngine) -> Dictionary:
 	var n := _skeleton(engine)
 	n.osc.waveform = 2
 	n.filter.cutoff = 18000.0; n.filter.resonance = 0.0
-	n.env.attack = 0.001; n.env.decay = 0.08; n.env.sustain = 0.6; n.env.release = 0.05
+	n.env.attack = 0.075; n.env.decay = 0.08; n.env.sustain = 0.6; n.env.release = 0.05
 	n.reverb.mix = 0.0
+	return n
 
 # Filtered noise burst — lasers, hits, explosions.
-static func build_zap(engine: SynthEngine) -> void:
+static func build_zap(engine: SynthEngine) -> Dictionary:
 	var n := _skeleton(engine)
 	n.mixer.a = 0.0; n.mixer.b = 1.0         # noise only
 	n.filter.cutoff = 4000.0; n.filter.resonance = 0.3
 	n.env.attack = 0.001; n.env.decay = 0.12; n.env.sustain = 0.0; n.env.release = 0.1
 	n.reverb.mix = 0.1
+	return n
 
 # Realize a patch dict (the format the patcher's "Save Synth" writes) into an
 # engine. Self-contained: reads param names from the module handles themselves.

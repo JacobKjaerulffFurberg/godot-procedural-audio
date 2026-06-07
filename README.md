@@ -259,6 +259,29 @@ vca.connect_to(output)
 Swap `osc` for a `Mixer` of several oscillators, drop an `LFO` into `filt`'s `CUTOFF`, add a
 master `Reverb` — same pattern throughout.
 
+### One global clock for music + gameplay (`SynthClock`)
+
+`SynthClock` is a single transport that keeps every engine on the same tempo, starts
+them in lock-step, and emits beat/step signals your game logic can ride:
+
+```gdscript
+var clock := SynthClock.new()
+clock.bpm = 120.0
+add_child(clock)
+
+clock.register(engine_a)          # all registered engines share tempo + transport
+clock.register(engine_b)
+clock.play()                       # their sequencers start together, stay locked
+
+# gameplay subscribes to the same clock
+clock.beat.connect(func(i): pulse_ui())                  # every quarter note
+clock.step.connect(func(i): if i % 4 == 0: spawn_wave()) # every quarter (16th * 4)
+clock.bar.connect(func(i): advance_day())                # every bar
+```
+
+Because a house's `SynthEngine` emits `sequencer_step` when its sequencer fires a note, you
+can make **gameplay events follow the music** — production, spawns, animations all on the beat.
+
 ### Design a patch visually, ship it as data
 
 Run the demo project, build a sound in the patcher, hit **Save Synth** to export a `.json`,
@@ -380,6 +403,16 @@ bindings to just the classes used, so a clean build takes seconds rather than mi
 Windows, `build.ps1` is a convenience wrapper (`build.ps1 -Web` for the wasm build).
 
 ---
+
+## Examples
+
+- **Village sim** — [`examples/village/village.tscn`](examples/village/village.tscn): houses each
+  run their own synth on one shared `SynthClock`; every house produces a resource on its
+  sequencer's rhythm, and the market pulses on the global beat. A compact tour of `SynthClock`,
+  `SynthPatch` presets, per-engine sequencers, spatial players, and `sequencer_step`-driven
+  gameplay. Open it and press Space.
+- **Patcher** — the repo's root scene (`patcher.tscn`): a full VCV-Rack-style modular editor with
+  live cable-signal visualization, undo/redo, save/load, and a performance test.
 
 ## Publishing
 
