@@ -114,11 +114,15 @@ jobs:
           files: procedural-audio-*.zip
           generate_release_notes: true
 
-      - name: Push binaries to `release` branch
+      # Publish an ADDON-ONLY `release` branch (no demo project at the root) with
+      # binaries committed. This is the ref to submit to the Asset Library so it
+      # installs cleanly into the user's addons/ folder. See PUBLISHING.md.
+      - name: Publish addon-only `release` branch
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git checkout -B release
-          git add -f addons/procedural_audio/bin
-          git commit -m "Binaries for ${GITHUB_REF_NAME}" || echo "nothing to commit"
+          git checkout --orphan release
+          git reset                                    # unstage the full tree
+          git add -f addons/procedural_audio LICENSE README.md
+          git commit -m "Procedural Audio ${GITHUB_REF_NAME} (addon + binaries)"
           git push -f origin release

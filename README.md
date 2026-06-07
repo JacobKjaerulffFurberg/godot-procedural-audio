@@ -1,107 +1,286 @@
 # Procedural Audio
 
-A real-time **modular synthesizer for Godot 4**, implemented as a C++ GDExtension. Build
-subtractive synth voices and effect chains from patchable modules (oscillators, filters,
-envelopes, LFOs, sequencers, arpeggiators, delay, reverb, oscilloscope) and play them from
-gameplay code — sample-accurate, polyphonic, and spatialisable on any `AudioStreamPlayer`,
+A real-time **modular synthesizer for Godot 4**, written in C++ as a GDExtension. Build synth
+voices and effect chains from patchable modules — oscillators, filters, envelopes, LFOs,
+sequencers, arpeggiators, delay, reverb, an oscilloscope — and drive them from gameplay code.
+Polyphonic, sample-accurate, and spatialisable on any `AudioStreamPlayer`,
 `AudioStreamPlayer2D`, or `3D`.
 
-All DSP runs on the audio thread in native C++; GDScript only sends patch/parameter changes
-through a lock-free queue, so it never blocks or glitches audio.
+All DSP runs on the audio thread in native code; GDScript only sends patch and parameter
+changes through a lock-free queue, so your game logic never blocks or glitches the audio.
 
-> This is an **addon** meant to drop into your own games, not a standalone app. The repo's
-> root project is a live **demo/patcher** (a VCV-Rack-style cable editor) you can run to
-> explore everything the engine can do.
+Use it for procedural sound effects, adaptive music, retro/chiptune synthesis, spatial
+ambience, or anything where you'd rather *generate* sound than ship `.wav` files.
 
-## Features
+> The root of this repository is a **demo project** (a VCV-Rack-style patch editor). The thing
+> you install into your own game is the `addons/procedural_audio/` folder.
 
-- 16-voice polyphony with note-stealing
-- Runtime-patchable module graph (add/remove modules and re-wire cables while sound plays)
-- Modules: Keyboard, Sequencer, Voices, Oscillator (sine/saw/square, PolyBLEP), Noise,
-  Filter (TPT state-variable LP), DAHDSR envelope, LFO, VCA, Mixer, MIDI Transpose,
-  Arpeggiator, Delay, Reverb (Freeverb), Oscilloscope
-- Sample-accurate C++ clock driving the sequencer and arpeggiator (global BPM)
-- Stereo master section
-- Save / load patches as JSON
-- Typed GDScript API with in-editor F1 documentation for every class
+---
+
+## Table of contents
+
+- [Install](#install)
+- [30-second start](#30-second-start)
+- [Core concepts](#core-concepts)
+- [Recipes](#recipes) — game-audio examples
+- [Module reference](#module-reference)
+- [API cheat sheet](#api-cheat-sheet)
+- [Performance notes](#performance-notes)
+- [Platform support](#platform-support)
+- [Build from source](#build-from-source)
+- [Publishing / Asset Library](#publishing)
+- [License](#license)
+
+---
 
 ## Install
 
-### Godot Asset Library
-Search for **Procedural Audio** in the AssetLib tab and install. Enable nothing else —
-GDExtensions load automatically. Restart the editor after install.
+### From the Godot Asset Library
+1. In the editor, open the **AssetLib** tab.
+2. Search for **Procedural Audio**, click it, then **Download** → **Install**.
+3. Restart the editor. (GDExtensions load on startup — there's no plugin to enable.)
 
-### Manual
-Copy the `addons/procedural_audio/` folder into your project, then restart Godot. The
-extension's prebuilt binaries are included for Windows, Linux, macOS, and Web.
+### Manually
+Copy the `addons/procedural_audio/` folder into your project's `addons/` directory and restart
+Godot. Prebuilt binaries for Windows, Linux, macOS, and Web are bundled — no compiler needed.
 
-## Quick start
+To verify it loaded: open the script editor and type `SynthEngine` — it should autocomplete.
+
+---
+
+## 30-second start
 
 ```gdscript
 extends Node
 
 func _ready() -> void:
-    var engine := SynthEngine.new()          # the native synth (an AudioStream)
+    var engine := SynthEngine.new()       # the synth — it IS an AudioStream
     var player := AudioStreamPlayer.new()
     add_child(player)
     player.stream = engine
     player.play()
 
-    SynthPatch.build_default(engine)          # standard voice + master reverb
+    SynthPatch.build_default(engine)      # a ready-made subtractive voice + reverb
 
-    engine.note_on(60, 0.9)                    # middle C
-    await get_tree().create_timer(0.5).timeout
+    engine.note_on(60, 0.9)                # play middle C (MIDI 60) at velocity 0.9
+    await get_tree().create_timer(0.4).timeout
     engine.note_off(60)
 ```
 
-### Positional audio in one node
+`SynthEngine` is an `AudioStream`, so it plugs into the normal Godot audio nodes — that's what
+makes it spatialisable for free (see [spatial](#spatial-2d--3d)).
 
-Drop a `WorldSynth` node (extends `AudioStreamPlayer2D`) into a 2D scene and trigger it on
-gameplay events — it's spatialised by its position:
+---
+
+## Core concepts
+
+- **Engine** — `SynthEngine`, an `AudioStream`. Assign it to a player and `play()`. One engine
+  is one independent synth (16-voice polyphonic).
+- **Patch** — the graph of modules and the cables between them. You build it once with the
+  `add_*` factories and `connect_ports`, or load one with `SynthPatch`.
+- **Modules** — nodes in the patch (oscillator, filter, …). Each `add_*` call takes a unique
+  integer `id` you choose, and returns a **typed handle** with named properties:
+  ```gdscript
+  var osc := engine.add_oscillator(3)   # id 3
+  osc.waveform = 1                       # 0 sine, 1 saw, 2 square
+  osc.tune = 7.0                         # +7 semitones
+  ```
+- **Ports & cables** — `connect_ports(src_id, src_port, dst_id, dst_port)` wires a module's
+  output port to another's input port. Everything is just a buffer of floats: audio and CV
+  (control) signals are interchangeable, so you can patch an LFO into a filter cutoff exactly
+  like audio.
+- **The voice boundary** — `Keyboard`/`Sequencer` → `Voices` → your sound modules → `Output`.
+  Anything left of `Voices` is MIDI-ish routing; anything from `Voices` rightward is
+  instantiated once **per polyphonic voice**.
+- **Master section** — post-mix effects (`MasterIn` → Delay/Reverb/Scope → `MasterOut`) whose
+  tails ring out independently of the voices. The master output is **stereo**.
+- **Real-time safe** — calling `note_on`, setting `osc.waveform`, etc. just enqueues a message;
+  it never allocates on or blocks the audio thread.
+
+---
+
+## Recipes
+
+### One-shot sound effect (pickup, blip, UI beep)
 
 ```gdscript
-$WorldSynth.blip(67)            # play G for 0.2s at this node's location
-$WorldSynth.play_note(72)       # hold a note
+var sfx := SynthEngine.new()
+var p := AudioStreamPlayer.new()
+add_child(p); p.stream = sfx; p.play()
+SynthPatch.build_default(sfx)
+
+func pickup() -> void:
+    sfx.note_on(84, 1.0)                  # high, snappy
+    await get_tree().create_timer(0.12).timeout
+    sfx.note_off(84)
+```
+
+### Spatial (2D / 3D)
+
+Because `SynthEngine` is an `AudioStream`, drop it on a positional player:
+
+```gdscript
+var s := SynthEngine.new()
+var p := AudioStreamPlayer3D.new()        # or AudioStreamPlayer2D
+enemy.add_child(p); p.stream = s; p.play()
+SynthPatch.build_default(s)
+s.note_on(48)                             # heard from the enemy's position
+```
+
+Or use the bundled **`WorldSynth`** node (an `AudioStreamPlayer2D`) for the common 2D case —
+add it to a scene, optionally set its `patch_path`, and:
+
+```gdscript
+$WorldSynth.blip(67)                      # play G for 0.2s at this node's location
+$WorldSynth.play_note(72)                 # hold
 $WorldSynth.release_note(72)
 ```
 
-Set its `patch_path` in the inspector to a `.json` exported from the demo patcher, or leave
-it empty for the built-in default voice.
+(2D spatialisation needs an `AudioListener2D` or a current `Camera2D` in the scene.)
 
-### Building a patch by hand
+### Procedural variation (no two hits sound the same)
+
+Grab handles when you build the patch, then jitter them per trigger:
 
 ```gdscript
-var e := SynthEngine.new()
-e.add_keyboard(1)
-e.add_voices(2)
-var osc := e.add_oscillator(3); osc.waveform = 1   # saw
-var env := e.add_adsr(4)
-var filt := e.add_filter(5); filt.cutoff = 1800.0
-e.add_vca(6)
-e.add_output(7)
-e.connect_ports(1, 0, 2, 0)   # keyboard -> voices
-e.connect_ports(2, 0, 3, 0)   # voices.pitch -> osc
-e.connect_ports(2, 1, 4, 0)   # voices.gate  -> adsr
-e.connect_ports(3, 0, 5, 0)   # osc -> filter
-e.connect_ports(5, 0, 6, 0)   # filter -> vca
-e.connect_ports(4, 0, 6, 1)   # adsr -> vca.cv
-e.connect_ports(6, 0, 7, 0)   # vca -> output
+var osc: SynthOscillator
+var filt: SynthFilter
+
+func _ready() -> void:
+    # ... build patch, keep the handles ...
+    osc = engine.add_oscillator(3)
+    filt = engine.add_filter(5)
+
+func footstep() -> void:
+    filt.cutoff = randf_range(600.0, 2400.0)
+    osc.tune = randf_range(-2.0, 2.0)
+    engine.note_on(40 + randi() % 5, randf_range(0.6, 1.0))
+    await get_tree().create_timer(0.08).timeout
+    engine.note_off(40)                   # note: note_off takes the original midi
 ```
 
-Every `Synth*` class is documented in-editor — select one and press **F1**.
+### Background music with the built-in sequencer
+
+```gdscript
+var seq := engine.add_sequencer(2)        # returns a SynthSequencer handle
+seq.gate = 0.5
+for i in 16:
+    seq.set_step(i, i % 4 == 0, 36 + (i % 8) * 2)   # (step, on?, midi note)
+engine.set_global(8, 120.0)               # global BPM (GlobalId 8 = BPM)
+engine.seq_play(true)                     # start transport
+engine.seq_enable(true)                   # unmute
+```
+
+Listen for steps (e.g. to flash a light on the beat):
+
+```gdscript
+engine.sequencer_step.connect(func(seq_id, step, note): on_beat(step))
+engine.poll_events()                      # call once per frame, e.g. in _process
+```
+
+### Design a patch visually, ship it as data
+
+Run the demo project, build a sound in the patcher, hit **Save Synth** to export a `.json`,
+then load it at runtime:
+
+```gdscript
+SynthPatch.load_file(engine, "res://sounds/laser.json")
+```
+
+…or point a `WorldSynth`'s `patch_path` at it in the inspector.
+
+---
+
+## Module reference
+
+Build modules with the typed factories on `SynthEngine`. Each returns a handle whose
+properties are listed below (all are documented in-editor — select the class and press **F1**).
+
+| Factory | Handle | Properties / methods |
+|---|---|---|
+| `add_oscillator(id)` | `SynthOscillator` | `waveform` (0 sine/1 saw/2 square), `tune` (semitones), `fm_amount` |
+| `add_noise(id)` | `SynthModule` | — |
+| `add_filter(id)` | `SynthFilter` | `cutoff` (Hz), `resonance`, `mod_octaves` |
+| `add_adsr(id)` | `SynthADSR` | `delay`, `attack`, `hold`, `decay`, `sustain`, `release` |
+| `add_lfo(id)` | `SynthLFO` | `rate` (Hz), `waveform` |
+| `add_vca(id)` | `SynthVCA` | `gain` |
+| `add_mixer(id)` | `SynthMixer` | `a`, `b`, `c`, `d` |
+| `add_transpose(id)` | `SynthMidiTranspose` | `semitones` |
+| `add_arpeggiator(id)` | `SynthArpeggiator` | `division`, `mode` (0 up/1 down/2 updown/3 random), `octaves`, `gate` |
+| `add_delay(id)` | `SynthDelay` | `time` (s), `feedback`, `mix` — stereo ping-pong out (ports L=0, R=1) |
+| `add_reverb(id)` | `SynthReverb` | `room`, `damp`, `mix` — stereo out (ports L=0, R=1) |
+| `add_sequencer(id)` | `SynthSequencer` | `gate`, `swing`, `set_step(i, on, note)` |
+| `add_keyboard(id)` | `SynthModule` | the live note source |
+| `add_voices(id)` | `SynthModule` | the polyphony boundary; outs: pitch(0), gate(1), velocity(2) |
+| `add_output(id)` | `SynthModule` | per-voice audio sink |
+| `add_master_in(id)` | `SynthModule` | the summed voice mix (start of the master chain) |
+| `add_master_out(id)` | `SynthModule` | final stereo output; ins: L(0), R(1) |
+| `add_scope(id)` | `SynthModule` | audio passthrough that captures samples for `get_scope()` |
+
+Tempo is global: `engine.set_global(8, bpm)` drives every sequencer and arpeggiator.
+
+---
+
+## API cheat sheet
+
+```gdscript
+# lifecycle
+var e := SynthEngine.new()                 # an AudioStream
+e.clear_patch()
+
+# build
+var h := e.add_oscillator(id)              # typed factories (preferred)
+e.connect_ports(src_id, src_port, dst_id, dst_port)
+e.disconnect_ports(src_id, src_port, dst_id, dst_port)
+e.remove_module(id)
+
+# play
+e.note_on(midi, velocity := 1.0)
+e.note_off(midi)
+e.set_global(global_id, value)             # 0 = master gain, 8 = BPM
+
+# transport
+e.seq_play(true); e.seq_enable(true)
+
+# feedback (call poll_events() each frame)
+e.poll_events()                            # emits `sequencer_step(seq_id, step, note)`
+var samples := e.get_scope()               # PackedFloat32Array, last ~512 samples
+
+# helpers (GDScript, in the addon)
+SynthPatch.build_default(e)
+SynthPatch.realize(e, patch_dict)
+SynthPatch.load_file(e, "res://patch.json")
+```
+
+---
+
+## Performance notes
+
+- **Build patches at load time, then play.** Adding/removing modules or cables rebuilds the
+  voice graph; do it during loading, not every frame. Changing parameters (`osc.cutoff = …`,
+  `note_on`, etc.) is cheap and safe to do continuously.
+- **One engine per independent voice source.** 16 simultaneous notes per engine. For many
+  emitters, reuse a small pool of engines rather than thousands.
+- **Stacking many synths?** Route their players to a dedicated bus with a Limiter — gains sum,
+  and a brick-wall ceiling keeps peaks safe. The engine also flushes denormals and clamps
+  NaN/Inf internally, so a runaway feedback patch can't blast the speakers.
+
+---
 
 ## Platform support
 
-| Platform | Arch            | Status |
-|----------|-----------------|--------|
-| Windows  | x86_64          | ✅     |
-| Linux    | x86_64          | ✅     |
-| macOS    | universal       | ✅     |
-| Web      | wasm32 (threads)| ✅     |
-| Android  | —               | planned|
+| Platform | Arch | Status |
+|----------|------|--------|
+| Windows  | x86_64 | ✅ |
+| Linux    | x86_64 | ✅ |
+| macOS    | universal (x86_64 + arm64) | ✅ |
+| Web      | wasm32 (threads) | ✅ |
+| Android  | — | planned |
 
-Web export requires **Extensions Support** enabled in the export preset and cross-origin
-isolation (COOP/COEP) headers when serving.
+Web export: enable **Extensions Support** in the export preset, keep **Thread Support** on, and
+serve with cross-origin isolation (COOP/COEP) headers.
+
+---
 
 ## Build from source
 
@@ -110,11 +289,21 @@ Requires Python, [SCons](https://scons.org), and a C++17 compiler. `godot-cpp` i
 ```bash
 git clone --recurse-submodules <your-repo-url>
 cd procedural-audio
-scons platform=windows target=template_release    # or linux / macos / web
+scons platform=windows target=template_release   # or linux / macos / web
 ```
 
-Binaries are written to `addons/procedural_audio/bin/`. On Windows you can use the
-`build.ps1` helper.
+Binaries land in `addons/procedural_audio/bin/`. A `build_profile.json` trims godot-cpp's
+bindings to just the classes used, so a clean build takes seconds rather than minutes. On
+Windows, `build.ps1` is a convenience wrapper (`build.ps1 -Web` for the wasm build).
+
+---
+
+## Publishing
+
+Maintainers: see **[PUBLISHING.md](PUBLISHING.md)** for how to cut a release and submit/update
+the entry on the Godot Asset Library.
+
+---
 
 ## License
 
