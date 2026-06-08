@@ -125,6 +125,7 @@ var master_slider: HSlider
 var scope_display: ScopeDisplay
 var perf_count: SpinBox
 var perf_label: Label
+var voices_spin: SpinBox
 
 # Live cable activity. _midi_pulse maps a Sequencer/Arp module id -> a 0..1 pulse
 # (set on its step event, decayed each frame) for the currently-displayed synth.
@@ -215,6 +216,17 @@ func _build_ui() -> void:
 	var bar := HBoxContainer.new()
 	vbox.add_child(bar)
 	var pl := Label.new(); pl.text = "Perf"; pl.custom_minimum_size = Vector2(72, 0); bar.add_child(pl)
+	var vl := Label.new(); vl.text = "voices"; bar.add_child(vl)
+	voices_spin = SpinBox.new()
+	voices_spin.min_value = 1; voices_spin.max_value = 32; voices_spin.step = 1; voices_spin.value = 16
+	voices_spin.custom_minimum_size = Vector2(56, 0)
+	voices_spin.tooltip_text = "Polyphony for the current synth (1 = mono)"
+	voices_spin.value_changed.connect(func(v):
+		if current >= 0:
+			synths[current].voices = int(v)
+			engine().set_voice_count(int(v)))
+	bar.add_child(voices_spin)
+	bar.add_child(VSeparator.new())
 	var ml := Label.new(); ml.text = "master"; bar.add_child(ml)
 	master_slider = HSlider.new()
 	master_slider.min_value = 0.0; master_slider.max_value = 0.6; master_slider.value = base_master
@@ -326,6 +338,7 @@ func _new_synth() -> void:
 	_connect_engine_signal(s)
 	_realize_engine(s)
 	clock.register(s.engine)   # shares tempo + starts in sync if playing
+	s.engine.set_voice_count(s.voices)
 	_rescale_gains()
 	_select(synths.size() - 1)
 
@@ -380,6 +393,7 @@ func _new_synth_random() -> void:
 	_connect_engine_signal(s)
 	_realize_engine(s)
 	clock.register(s.engine)
+	s.engine.set_voice_count(s.voices)
 	_rescale_gains()
 
 func _randomize_patch_data(d: Dictionary) -> void:
@@ -409,6 +423,8 @@ func _select(i: int) -> void:
 	_midi_pulse.clear()
 	_build_ui_from_data(synths[i].patch)
 	_rebuild_synth_list()
+	if voices_spin:
+		voices_spin.set_value_no_signal(synths[i].voices)
 	_reset_history()   # undo history is per displayed synth
 
 func _rebuild_synth_list() -> void:
@@ -785,7 +801,7 @@ func _save_rack(path: String) -> void:
 		synths[current].patch = _capture_patch()
 	var rack := {"current": current, "bpm": clock.bpm, "master": base_master, "synths": []}
 	for s in synths:
-		rack["synths"].append({"name": s.synth_name, "armed": s.armed, "patch": s.patch})
+		rack["synths"].append({"name": s.synth_name, "armed": s.armed, "voices": s.voices, "patch": s.patch})
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		push_error("could not write " + path)
@@ -833,11 +849,13 @@ func _load_rack(path: String) -> void:
 		add_child(s.player)
 		s.player.play()
 		s.armed = bool(entry["armed"])
+		s.voices = int(entry.get("voices", 16))
 		s.patch = entry["patch"]
 		synths.append(s)
 		_connect_engine_signal(s)
 		_realize_engine(s)
 		clock.register(s.engine)
+		s.engine.set_voice_count(s.voices)
 	base_master = float(rack.get("master", 0.25))
 	master_slider.set_value_no_signal(base_master)
 	_rescale_gains()

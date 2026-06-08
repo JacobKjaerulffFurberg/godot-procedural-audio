@@ -20,6 +20,9 @@ var synth_name: String
 ## When [code]false[/code] the engine is muted (keyboard and sequencers silent).
 var armed: bool = true
 
+## Polyphony: how many notes can sound at once (1 = monophonic .. 32).
+var voices: int = 16
+
 ## Patch description: [code]{ next_id, globals, modules, connections }[/code].
 var patch: Dictionary = {}
 
