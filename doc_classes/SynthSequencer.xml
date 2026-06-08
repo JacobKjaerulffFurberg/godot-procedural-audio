@@ -18,6 +18,23 @@
 				Configures step [param index]: whether it is active ([param on]) and which MIDI [param note] it plays.
 			</description>
 		</method>
+		<method name="set_length">
+			<return type="void" />
+			<param index="0" name="steps" type="int" />
+			<description>
+				Sets the loop length in steps (1..32).
+			</description>
+		</method>
+		<method name="fill_euclid">
+			<return type="void" />
+			<param index="0" name="pulses" type="int" />
+			<param index="1" name="steps" type="int" />
+			<param index="2" name="rotation" type="int" default="0" />
+			<param index="3" name="note" type="int" default="60" />
+			<description>
+				Fills the pattern with a Euclidean rhythm: [param pulses] hits spread as evenly as possible across [param steps] steps, shifted by [param rotation], all playing [param note]. Also sets the loop length to [param steps]. One line gives you endless playable grooves — e.g. [code]seq.fill_euclid(5, 8, 0, 36)[/code].
+			</description>
+		</method>
 	</methods>
 	<members>
 		<member name="gate" type="float" setter="set_gate" getter="get_gate" default="0.5">

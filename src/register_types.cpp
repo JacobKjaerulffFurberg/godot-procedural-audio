@@ -29,6 +29,16 @@ void initialize_synth_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(SynthDelay);
 	GDREGISTER_CLASS(SynthReverb);
 	GDREGISTER_CLASS(SynthSequencer);
+	GDREGISTER_CLASS(SynthNoise);
+	GDREGISTER_CLASS(SynthBitcrusher);
+	GDREGISTER_CLASS(SynthDrive);
+	GDREGISTER_CLASS(SynthRingMod);
+	GDREGISTER_CLASS(SynthSampleHold);
+	GDREGISTER_CLASS(SynthPluck);
+	GDREGISTER_CLASS(SynthInput);
+	GDREGISTER_CLASS(SynthDrum);
+	GDREGISTER_CLASS(SynthChorus);
+	GDREGISTER_CLASS(SynthPan);
 	GDREGISTER_CLASS(SynthPlayback);
 	GDREGISTER_CLASS(SynthEngine);
 }

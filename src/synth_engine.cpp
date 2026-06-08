@@ -31,6 +31,15 @@ void SynthEngine::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_arpeggiator", "id"), &SynthEngine::add_arpeggiator, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("add_delay", "id"), &SynthEngine::add_delay, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("add_reverb", "id"), &SynthEngine::add_reverb, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_bitcrusher", "id", "master"), &SynthEngine::add_bitcrusher, DEFVAL(-1), DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("add_drive", "id", "master"), &SynthEngine::add_drive, DEFVAL(-1), DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("add_ringmod", "id", "master"), &SynthEngine::add_ringmod, DEFVAL(-1), DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("add_chorus", "id", "master"), &SynthEngine::add_chorus, DEFVAL(-1), DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("add_samplehold", "id"), &SynthEngine::add_samplehold, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_pluck", "id"), &SynthEngine::add_pluck, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_input", "id"), &SynthEngine::add_input, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_drum", "id"), &SynthEngine::add_drum, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("add_pan", "id"), &SynthEngine::add_pan, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("add_master_in", "id"), &SynthEngine::add_master_in, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("add_master_out", "id"), &SynthEngine::add_master_out, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("add_scope", "id"), &SynthEngine::add_scope, DEFVAL(-1));
@@ -45,6 +54,7 @@ void SynthEngine::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("note_on", "midi", "velocity"), &SynthEngine::note_on, DEFVAL(1.0));
 	ClassDB::bind_method(D_METHOD("note_off", "midi"), &SynthEngine::note_off);
 	ClassDB::bind_method(D_METHOD("set_global", "id", "value"), &SynthEngine::set_global);
+	ClassDB::bind_method(D_METHOD("set_voice_count", "count"), &SynthEngine::set_voice_count);
 	ClassDB::bind_method(D_METHOD("seq_play", "playing"), &SynthEngine::seq_play);
 	ClassDB::bind_method(D_METHOD("seq_enable", "enabled"), &SynthEngine::seq_enable);
 	ClassDB::bind_method(D_METHOD("poll_events"), &SynthEngine::poll_events);
@@ -132,6 +142,16 @@ Ref<SynthModule> SynthEngine::make_handle(int id, int type) {
 		case synth::MOD_DELAY: return make_typed<SynthDelay>(state, id, type);
 		case synth::MOD_REVERB: return make_typed<SynthReverb>(state, id, type);
 		case synth::MOD_SEQUENCER: return make_typed<SynthSequencer>(state, id, type);
+		case synth::MOD_NOISE: return make_typed<SynthNoise>(state, id, type);
+		case synth::MOD_BITCRUSHER: return make_typed<SynthBitcrusher>(state, id, type);
+		case synth::MOD_DRIVE: return make_typed<SynthDrive>(state, id, type);
+		case synth::MOD_RINGMOD: return make_typed<SynthRingMod>(state, id, type);
+		case synth::MOD_SAMPLEHOLD: return make_typed<SynthSampleHold>(state, id, type);
+		case synth::MOD_PLUCK: return make_typed<SynthPluck>(state, id, type);
+		case synth::MOD_INPUT: return make_typed<SynthInput>(state, id, type);
+		case synth::MOD_DRUM: return make_typed<SynthDrum>(state, id, type);
+		case synth::MOD_CHORUS: return make_typed<SynthChorus>(state, id, type);
+		case synth::MOD_PAN: return make_typed<SynthPan>(state, id, type);
 		default: return make_typed<SynthModule>(state, id, type);
 	}
 }
@@ -150,7 +170,7 @@ Ref<SynthModule> SynthEngine::make_handle(int id, int type) {
 	}
 
 SYNTH_FACTORY(add_oscillator, SynthOscillator, synth::MOD_OSC)
-SYNTH_FACTORY(add_noise, SynthModule, synth::MOD_NOISE)
+SYNTH_FACTORY(add_noise, SynthNoise, synth::MOD_NOISE)
 SYNTH_FACTORY(add_filter, SynthFilter, synth::MOD_FILTER)
 SYNTH_FACTORY(add_adsr, SynthADSR, synth::MOD_ADSR)
 SYNTH_FACTORY(add_lfo, SynthLFO, synth::MOD_LFO)
@@ -160,6 +180,11 @@ SYNTH_FACTORY(add_transpose, SynthMidiTranspose, synth::MOD_MIDI_TRANSPOSE)
 SYNTH_FACTORY(add_arpeggiator, SynthArpeggiator, synth::MOD_MIDI_ARP)
 SYNTH_FACTORY(add_delay, SynthDelay, synth::MOD_DELAY)
 SYNTH_FACTORY(add_reverb, SynthReverb, synth::MOD_REVERB)
+SYNTH_FACTORY(add_samplehold, SynthSampleHold, synth::MOD_SAMPLEHOLD)
+SYNTH_FACTORY(add_pluck, SynthPluck, synth::MOD_PLUCK)
+SYNTH_FACTORY(add_input, SynthInput, synth::MOD_INPUT)
+SYNTH_FACTORY(add_drum, SynthDrum, synth::MOD_DRUM)
+SYNTH_FACTORY(add_pan, SynthPan, synth::MOD_PAN)
 SYNTH_FACTORY(add_master_in, SynthModule, synth::MOD_MASTER_IN)
 SYNTH_FACTORY(add_master_out, SynthModule, synth::MOD_MASTER_OUT)
 SYNTH_FACTORY(add_scope, SynthModule, synth::MOD_SCOPE)
@@ -169,6 +194,27 @@ SYNTH_FACTORY(add_voices, SynthModule, synth::MOD_VOICES)
 SYNTH_FACTORY(add_output, SynthModule, synth::MOD_OUTPUT)
 
 #undef SYNTH_FACTORY
+
+// Dual-domain insert FX: same as SYNTH_FACTORY but with a master flag (cmd.c)
+// routing the module into the master graph instead of the per-voice graph.
+#define SYNTH_FX_FACTORY(method, RetType, MOD)                         \
+	Ref<RetType> SynthEngine::method(int id, bool master) {            \
+		id = use_id(id);                                               \
+		synth::Command c;                                              \
+		c.type = synth::Command::ADD_MODULE;                          \
+		c.a = static_cast<uint32_t>(id);                              \
+		c.b = static_cast<uint32_t>(MOD);                             \
+		c.c = master ? 1u : 0u;                                        \
+		push(c);                                                       \
+		return make_typed<RetType>(state, id, MOD);                   \
+	}
+
+SYNTH_FX_FACTORY(add_bitcrusher, SynthBitcrusher, synth::MOD_BITCRUSHER)
+SYNTH_FX_FACTORY(add_drive, SynthDrive, synth::MOD_DRIVE)
+SYNTH_FX_FACTORY(add_ringmod, SynthRingMod, synth::MOD_RINGMOD)
+SYNTH_FX_FACTORY(add_chorus, SynthChorus, synth::MOD_CHORUS)
+
+#undef SYNTH_FX_FACTORY
 
 void SynthEngine::remove_module(int id) {
 	synth::Command c;
@@ -223,6 +269,13 @@ void SynthEngine::set_global(int id, float value) {
 	c.type = synth::Command::SET_GLOBAL;
 	c.a = static_cast<uint32_t>(id);
 	c.value = value;
+	push(c);
+}
+
+void SynthEngine::set_voice_count(int count) {
+	synth::Command c;
+	c.type = synth::Command::SET_VOICES;
+	c.a = static_cast<uint32_t>(count < 1 ? 1 : (count > 32 ? 32 : count));
 	push(c);
 }
 

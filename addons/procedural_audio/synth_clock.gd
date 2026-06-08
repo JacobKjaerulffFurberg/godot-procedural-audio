@@ -100,6 +100,36 @@ func stop() -> void:
 func position_beats() -> float:
 	return _pos_beats
 
+# --- quantize: "from now, when is the next 1/note grid line?" ------------------
+# [param note] is the note value: 4 = quarter note (= one beat), 8 = eighth,
+# 16 = sixteenth, 6 = quarter-note triplet, 2 = half note, 1 = whole note.
+
+## Beats remaining until the next 1/[param note] grid line.
+func beats_to_next(note: float = 4.0) -> float:
+	if note <= 0.0:
+		return 0.0
+	var grid := 4.0 / note                      # grid size in beats (quarter = 1 beat)
+	var next_line := (floorf(_pos_beats / grid) + 1.0) * grid
+	return next_line - _pos_beats
+
+## Seconds remaining until the next 1/[param note] grid line (uses current [member bpm]).
+func seconds_to_next(note: float = 4.0) -> float:
+	return beats_to_next(note) * 60.0 / maxf(bpm, 1.0)
+
+## Absolute beat position of the next 1/[param note] grid line.
+func next_grid_beat(note: float = 4.0) -> float:
+	return _pos_beats + beats_to_next(note)
+
+## Await this to resume exactly on the next 1/[param note] grid line:
+## [codeblock]
+## await clock.wait_next(8)   # continue on the next eighth note
+## spawn_bullet()
+## [/codeblock]
+func wait_next(note: float = 4.0) -> void:
+	var s := seconds_to_next(note)
+	if s > 0.0001:
+		await get_tree().create_timer(s).timeout
+
 func _process(delta: float) -> void:
 	if not playing:
 		return

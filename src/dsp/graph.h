@@ -49,8 +49,9 @@ inline void default_params(int type, float *p) {
 		p[i] = 0.0f;
 	}
 	switch (type) {
-		case MOD_OSC: p[0] = 1.0f; /*saw*/ p[1] = 0.0f; p[2] = 0.0f; break;
-		case MOD_FILTER: p[0] = 2200.0f; p[1] = 0.3f; p[2] = 0.0f; break;
+		case MOD_OSC: p[0] = 1.0f; /*saw*/ p[1] = 0.0f; p[2] = 0.0f; p[3] = 0.5f; p[4] = 0.0f; break;
+		case MOD_NOISE: p[0] = 0.0f; /*white*/ break;
+		case MOD_FILTER: p[0] = 2200.0f; p[1] = 0.3f; p[2] = 0.0f; p[3] = 0.0f; /*LP*/ break;
 		case MOD_ADSR: p[0] = 0.0f; p[1] = 0.005f; p[2] = 0.0f; p[3] = 0.15f; p[4] = 0.75f; p[5] = 0.3f; break;
 		case MOD_LFO: p[0] = 5.0f; p[1] = 0.0f; break;
 		case MOD_VCA: p[0] = 1.0f; break;
@@ -58,6 +59,15 @@ inline void default_params(int type, float *p) {
 		case MOD_MIDI_ARP: p[0] = 4.0f; p[1] = 0.0f; p[2] = 1.0f; p[3] = 0.5f; break;
 		case MOD_DELAY: p[0] = 0.33f; p[1] = 0.4f; p[2] = 0.35f; break;
 		case MOD_REVERB: p[0] = 0.6f; p[1] = 0.5f; p[2] = 0.3f; break;
+		case MOD_BITCRUSHER: p[0] = 8.0f; p[1] = 4.0f; p[2] = 1.0f; break;
+		case MOD_DRIVE: p[0] = 3.0f; p[1] = 1.0f; break;
+		case MOD_RINGMOD: p[0] = 1.0f; break;
+		case MOD_SAMPLEHOLD: p[0] = 8.0f; break;
+		case MOD_PLUCK: p[0] = 0.5f; break;
+		case MOD_INPUT: p[0] = 0.0f; p[1] = 0.5f; break;
+		case MOD_DRUM: p[0] = 0.0f; p[1] = 0.0f; p[2] = 1.0f; break;
+		case MOD_CHORUS: p[0] = 1.5f; p[1] = 0.6f; p[2] = 0.4f; break;
+		case MOD_PAN: p[0] = 0.0f; break;
 		default: break;
 	}
 }
@@ -247,10 +257,14 @@ public:
 		return modules_[out_index_]->in_[0].data();
 	}
 
-	// The output module's right channel (in_[1]), or nullptr if it has only one
-	// input (a mono patch). The caller mirrors left to right in that case.
+	// The output module's right channel (in_[1]), or nullptr if its right input
+	// isn't actually wired (a mono patch) -- the caller mirrors left to right.
 	const float *output_r() const {
 		if (out_index_ < 0 || modules_[out_index_]->nin() < 2) {
+			return nullptr;
+		}
+		if (out_index_ >= static_cast<int>(inputs_.size()) ||
+				inputs_[out_index_].size() < 2 || inputs_[out_index_][1].empty()) {
 			return nullptr;
 		}
 		return modules_[out_index_]->in_[1].data();

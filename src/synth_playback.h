@@ -142,14 +142,15 @@ private:
 	void drain_commands();
 	void note_on(int midi, float velocity);
 	void note_off(int midi);
+	void set_voices(int n); // resize the voice pool (allocates; rare, off the hot path)
 	void rebuild_all();
 	void relink_all();
 	void recompute_routing(); // scans patch: is Keyboard/Sequencer patched to Voices?
 	bool trace_to_voices(uint32_t start_id, int &transpose); // follow MIDI chain to Voices
 	bool trace_keyboard(uint32_t start_id, int &transpose, int &arp_id); // detect an arp on the path
 
-	static const int NUM_VOICES = 16;
 	static const int MAX_BLOCK = 1024;
+	int num_voices = 16; // polyphony (1 = mono .. 32); changeable via SET_VOICES
 
 	std::shared_ptr<synth::EngineState> state;
 
@@ -165,7 +166,8 @@ private:
 
 	float globals[synth::G_COUNT];
 
-	std::vector<float> mix_buf;
+	std::vector<float> mix_l;
+	std::vector<float> mix_r;
 
 	bool need_rebuild = false;
 	bool need_reroute = false;

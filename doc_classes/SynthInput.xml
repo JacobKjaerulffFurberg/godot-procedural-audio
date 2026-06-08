@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SynthInput" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>Gameplay-driven control voltage.</brief_description>
+	<description>Set [member value] from your game (health, speed, danger, RPM, …) and it appears at the module's output as smoothed CV. Patch that into a filter cutoff, oscillator FM, VCA, reverb mix, etc. for continuous adaptive audio. Returned by [method SynthEngine.add_input].</description>
+	<tutorials></tutorials>
+	<members>
+		<member name="value" type="float" setter="set_value" getter="get_value" default="0.0">The target value, written from gameplay each frame.</member>
+		<member name="smooth" type="float" setter="set_smooth" getter="get_smooth" default="0.5">0 = jump instantly to [member value]; near 1 = slow glide.</member>
+	</members>
+</class>

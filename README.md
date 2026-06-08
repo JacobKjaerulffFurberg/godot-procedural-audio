@@ -282,6 +282,33 @@ clock.bar.connect(func(i): advance_day())                # every bar
 Because a house's `SynthEngine` emits `sequencer_step` when its sequencer fires a note, you
 can make **gameplay events follow the music** — production, spawns, animations all on the beat.
 
+**Quantize an action to the grid** — "from now, fire on the next 1/8 note":
+
+```gdscript
+await clock.wait_next(8)      # 4 = quarter, 8 = eighth, 16 = sixteenth, 6 = triplet
+shoot()                        # lands exactly on the next eighth-note line
+# or query it: var secs := clock.seconds_to_next(4)   # until the next beat
+```
+
+### Euclidean rhythms (one line of code)
+
+A sequencer can generate a classic Euclidean pattern — `pulses` hits spread evenly over `steps`:
+
+```gdscript
+var seq := engine.add_sequencer()
+seq.connect_to(voices)
+seq.fill_euclid(5, 8, 0, 36)      # 5 hits over 8 steps, no rotation, MIDI note 36
+```
+
+Pair it with a drum voice for instant procedural percussion:
+
+```gdscript
+var drum := engine.add_drum(); drum.type = 0   # kick
+voices.connect_to(drum, SynthModule.PITCH)
+voices.connect_to(drum, SynthModule.GATE, SynthModule.GATE)   # voices.gate -> drum.gate
+drum.connect_to(output)
+```
+
 ### Design a patch visually, ship it as data
 
 Run the demo project, build a sound in the patcher, hit **Save Synth** to export a `.json`,
@@ -302,9 +329,9 @@ properties are listed below (all are documented in-editor — select the class a
 
 | Factory | Handle | Properties / methods |
 |---|---|---|
-| `add_oscillator()` | `SynthOscillator` | `waveform` (0 sine/1 saw/2 square), `tune` (semitones), `fm_amount` |
-| `add_noise()` | `SynthModule` | — |
-| `add_filter()` | `SynthFilter` | `cutoff` (Hz), `resonance`, `mod_octaves` |
+| `add_oscillator()` | `SynthOscillator` | `waveform` (0 sine/1 saw/2 square/3 pulse), `tune`, `fm_amount`, `pulse_width`, `detune` (supersaw) |
+| `add_noise()` | `SynthNoise` | `color` (0 white/1 pink/2 brown) |
+| `add_filter()` | `SynthFilter` | `cutoff` (Hz), `resonance`, `mod_octaves`, `mode` (0 LP/1 HP/2 BP/3 notch) |
 | `add_adsr()` | `SynthADSR` | `delay`, `attack`, `hold`, `decay`, `sustain`, `release` |
 | `add_lfo()` | `SynthLFO` | `rate` (Hz), `waveform` |
 | `add_vca()` | `SynthVCA` | `gain` |
@@ -314,14 +341,27 @@ properties are listed below (all are documented in-editor — select the class a
 | `add_delay()` | `SynthDelay` | `time` (s), `feedback`, `mix` — stereo ping-pong out (ports L=0, R=1) |
 | `add_reverb()` | `SynthReverb` | `room`, `damp`, `mix` — stereo out (ports L=0, R=1) |
 | `add_sequencer()` | `SynthSequencer` | `gate`, `swing`, `set_step(i, on, note)` |
+| `add_pluck()` | `SynthPluck` | `damping` — Karplus-Strong string; in: pitch, gate |
+| `add_drum()` | `SynthDrum` | `type` (0 kick/1 snare/2 hat/3 tom), `tune`, `decay`; in: pitch, gate |
+| `add_bitcrusher()` | `SynthBitcrusher` | `bits`, `downsample`, `mix` — lo-fi/retro |
+| `add_drive()` | `SynthDrive` | `drive`, `mix` — overdrive / waveshaper |
+| `add_chorus()` | `SynthChorus` | `rate`, `depth`, `mix` — chorus / flanger |
+| `add_ringmod()` | `SynthRingMod` | `mix`; in: a, b — multiply (metallic, sci-fi) |
+| `add_samplehold()` | `SynthSampleHold` | `rate` (Hz) — stepped random CV |
+| `add_input()` | `SynthInput` | `value`, `smooth` — gameplay-driven CV (set `value` from script) |
 | `add_keyboard()` | `SynthModule` | the live note source |
 | `add_voices()` | `SynthModule` | the polyphony boundary; outs: pitch(0), gate(1), velocity(2) |
-| `add_output()` | `SynthModule` | per-voice audio sink |
+| `add_pan()` | `SynthPan` | `pan` (−1 L … +1 R); in: audio, pan-CV; out: L, R — place a voice in stereo |
+| `add_output()` | `SynthModule` | per-voice audio sink (stereo: in L, R) |
 | `add_master_in()` | `SynthModule` | the summed voice mix (start of the master chain) |
 | `add_master_out()` | `SynthModule` | final stereo output; ins: L(0), R(1) |
 | `add_scope()` | `SynthModule` | audio passthrough that captures samples for `get_scope()` |
 
 Tempo is global: `engine.set_global(8, bpm)` drives every sequencer and arpeggiator.
+
+The insert FX (`add_bitcrusher`, `add_drive`, `add_ringmod`, `add_chorus`) take a `master` flag —
+`add_drive(-1, true)` puts one instance on the whole mix instead of per-voice. And
+`engine.set_voice_count(1)` makes the synth monophonic (1–32 voices).
 
 ---
 
@@ -331,6 +371,7 @@ Tempo is global: `engine.set_global(8, bpm)` drives every sequencer and arpeggia
 # lifecycle
 var e := SynthEngine.new()                 # an AudioStream
 e.clear_patch()
+e.set_voice_count(1)                        # 1 = monophonic .. 32 (default 16)
 
 # build
 var h := e.add_oscillator()                # typed factories (preferred); id auto-assigned

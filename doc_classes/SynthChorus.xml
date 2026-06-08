@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SynthChorus" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>Chorus / flanger — modulated delay.</brief_description>
+	<description>An LFO-modulated short delay mixed with the dry signal, adding width, shimmer, and movement. Returned by [method SynthEngine.add_chorus]. Like the other insert FX it can run per-voice or, by passing [code]master = true[/code], on the whole mix.</description>
+	<tutorials></tutorials>
+	<members>
+		<member name="rate" type="float" setter="set_rate" getter="get_rate" default="1.5">Modulation rate in Hz (slow = chorus, faster = vibrato-ish).</member>
+		<member name="depth" type="float" setter="set_depth" getter="get_depth" default="0.6">Sweep depth, 0..1.</member>
+		<member name="mix" type="float" setter="set_mix" getter="get_mix" default="0.4">Dry/wet mix.</member>
+	</members>
+</class>

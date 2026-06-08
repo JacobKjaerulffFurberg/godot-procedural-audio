@@ -13,8 +13,11 @@ public:
 	void set_sample_rate(double sr) { sample_rate_ = sr > 0.0 ? sr : 48000.0; }
 	void reset() { ic1_ = 0.0f; ic2_ = 0.0f; }
 
-	// cutoff in Hz, res in [0, 1) (approaches self-oscillation near 1).
-	inline float process_lp(float x, float cutoff, float res) {
+	enum Mode { LOWPASS = 0, HIGHPASS = 1, BANDPASS = 2, NOTCH = 3 };
+
+	// cutoff in Hz, res in [0, 1) (approaches self-oscillation near 1). mode picks
+	// which of the TPT filter's simultaneous outputs to return.
+	inline float process(float x, float cutoff, float res, int mode) {
 		const float nyq = static_cast<float>(sample_rate_ * 0.49);
 		if (cutoff < 20.0f) {
 			cutoff = 20.0f;
@@ -31,7 +34,21 @@ public:
 		const float v2 = ic2_ + g * v1;
 		ic1_ = 2.0f * v1 - ic1_;
 		ic2_ = 2.0f * v2 - ic2_;
-		return v2; // low-pass
+
+		const float lp = v2;
+		const float bp = v1;
+		const float hp = x - k * v1 - v2;
+		switch (mode) {
+			case HIGHPASS: return hp;
+			case BANDPASS: return bp;
+			case NOTCH: return hp + lp;
+			default: return lp;
+		}
+	}
+
+	// Back-compat: plain low-pass.
+	inline float process_lp(float x, float cutoff, float res) {
+		return process(x, cutoff, res, LOWPASS);
 	}
 
 private:

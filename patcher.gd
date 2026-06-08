@@ -11,7 +11,7 @@ signal sequencer_step(synth_name, seq_id, step, note)
 # patch to data and rebuilds the new one.
 #
 # Module types — MUST match ModuleType in src/dsp/graph_module.h
-enum { T_NOTE, T_OSC, T_NOISE, T_FILTER, T_ADSR, T_LFO, T_VCA, T_MIXER, T_OUTPUT, T_KEYBOARD, T_SEQUENCER, T_VOICES, T_MIDI_TRANSPOSE, T_MIDI_ARP, T_MASTER_IN, T_DELAY, T_REVERB, T_MASTER_OUT, T_SCOPE }
+enum { T_NOTE, T_OSC, T_NOISE, T_FILTER, T_ADSR, T_LFO, T_VCA, T_MIXER, T_OUTPUT, T_KEYBOARD, T_SEQUENCER, T_VOICES, T_MIDI_TRANSPOSE, T_MIDI_ARP, T_MASTER_IN, T_DELAY, T_REVERB, T_MASTER_OUT, T_SCOPE, T_BITCRUSHER, T_DRIVE, T_RINGMOD, T_SAMPLEHOLD, T_PLUCK, T_INPUT, T_DRUM, T_CHORUS, T_PAN }
 
 # Global ids — MUST match GlobalId in src/dsp/graph_module.h
 const G_MASTER_GAIN := 0
@@ -25,14 +25,18 @@ const G_BPM := 8
 var CATALOG := {
 	T_NOTE:   {"name": "Note",   "ins": [], "in_t": [],            "outs": ["pitch", "gate", "vel"], "out_t": [1, 1, 1], "params": []},
 	T_OSC:    {"name": "Osc",    "ins": ["pitch", "fm"], "in_t": [1, 0], "outs": ["out"], "out_t": [0],
-		"params": [{"n": "wave", "min": 0, "max": 2, "step": 1, "def": 1},
+		"params": [{"n": "wave", "min": 0, "max": 3, "step": 1, "def": 1},
 				   {"n": "tune", "min": -24, "max": 24, "step": 1, "def": 0},
-				   {"n": "fm_amt", "min": 0, "max": 2000, "def": 0}]},
-	T_NOISE:  {"name": "Noise",  "ins": [], "in_t": [],            "outs": ["out"], "out_t": [0], "params": []},
+				   {"n": "fm_amt", "min": 0, "max": 2000, "def": 0},
+				   {"n": "pw", "min": 0.02, "max": 0.98, "def": 0.5},
+				   {"n": "detune", "min": 0, "max": 1, "def": 0}]},
+	T_NOISE:  {"name": "Noise",  "ins": [], "in_t": [],            "outs": ["out"], "out_t": [0],
+		"params": [{"n": "color", "min": 0, "max": 2, "step": 1, "def": 0}]},
 	T_FILTER: {"name": "Filter", "ins": ["in", "cutoff"], "in_t": [0, 1], "outs": ["out"], "out_t": [0],
 		"params": [{"n": "cutoff", "min": 20, "max": 18000, "def": 2200},
 				   {"n": "res", "min": 0, "max": 0.98, "def": 0.3},
-				   {"n": "mod_oct", "min": -4, "max": 4, "def": 0}]},
+				   {"n": "mod_oct", "min": -4, "max": 4, "def": 0},
+				   {"n": "mode", "min": 0, "max": 3, "step": 1, "def": 0}]},
 	T_ADSR:   {"name": "ADSR",   "ins": ["gate"], "in_t": [1],     "outs": ["env"], "out_t": [1],
 		"params": [{"n": "delay", "min": 0, "max": 2, "def": 0},
 				   {"n": "attack", "min": 0.001, "max": 2, "def": 0.005},
@@ -50,7 +54,7 @@ var CATALOG := {
 				   {"n": "b", "min": 0, "max": 1.5, "def": 1},
 				   {"n": "c", "min": 0, "max": 1.5, "def": 1},
 				   {"n": "d", "min": 0, "max": 1.5, "def": 1}]},
-	T_OUTPUT: {"name": "Output", "ins": ["in"], "in_t": [0],       "outs": [], "out_t": [], "params": []},
+	T_OUTPUT: {"name": "Output", "ins": ["L", "R"], "in_t": [0, 0], "outs": [], "out_t": [], "params": []},
 	T_KEYBOARD: {"name": "Keyboard", "ins": [], "in_t": [],        "outs": ["midi"], "out_t": [2], "params": []},
 	T_SEQUENCER: {"name": "Seq", "ins": [], "in_t": [],            "outs": ["midi"], "out_t": [2], "params": []},
 	T_VOICES: {"name": "Voices", "ins": ["midi"], "in_t": [2],     "outs": ["pitch", "gate", "vel"], "out_t": [1, 1, 1], "params": []},
@@ -62,17 +66,44 @@ var CATALOG := {
 				   {"n": "octaves", "min": 1, "max": 4, "step": 1, "def": 1},
 				   {"n": "gate", "min": 0.05, "max": 1.0, "def": 0.5}]},
 	# Master FX section (runs once on the summed voices; tails ring out).
-	T_MASTER_IN: {"name": "Master In", "ins": [], "in_t": [], "outs": ["out"], "out_t": [0], "params": []},
-	T_DELAY: {"name": "Delay", "ins": ["in"], "in_t": [0], "outs": ["L", "R"], "out_t": [0, 0],
+	T_MASTER_IN: {"name": "Master In", "ins": [], "in_t": [], "outs": ["L", "R"], "out_t": [0, 0], "params": []},
+	T_DELAY: {"name": "Delay", "ins": ["L", "R"], "in_t": [0, 0], "outs": ["L", "R"], "out_t": [0, 0],
 		"params": [{"n": "time", "min": 0.02, "max": 1.5, "def": 0.33},
 				   {"n": "feedback", "min": 0.0, "max": 0.95, "def": 0.4},
 				   {"n": "mix", "min": 0.0, "max": 1.0, "def": 0.35}]},
-	T_REVERB: {"name": "Reverb", "ins": ["in"], "in_t": [0], "outs": ["L", "R"], "out_t": [0, 0],
+	T_REVERB: {"name": "Reverb", "ins": ["L", "R"], "in_t": [0, 0], "outs": ["L", "R"], "out_t": [0, 0],
 		"params": [{"n": "room", "min": 0.0, "max": 1.0, "def": 0.6},
 				   {"n": "damp", "min": 0.0, "max": 1.0, "def": 0.5},
 				   {"n": "mix", "min": 0.0, "max": 1.0, "def": 0.3}]},
 	T_MASTER_OUT: {"name": "Master Out", "ins": ["L", "R"], "in_t": [0, 0], "outs": [], "out_t": [], "params": []},
 	T_SCOPE: {"name": "Scope", "ins": ["in"], "in_t": [0], "outs": ["out"], "out_t": [0], "params": []},
+	# Voice-domain inserts / sources / modulators.
+	T_BITCRUSHER: {"name": "Bitcrush", "ins": ["in"], "in_t": [0], "outs": ["out"], "out_t": [0],
+		"params": [{"n": "bits", "min": 1, "max": 16, "step": 1, "def": 8},
+				   {"n": "downsample", "min": 1, "max": 50, "step": 1, "def": 4},
+				   {"n": "mix", "min": 0, "max": 1, "def": 1}]},
+	T_DRIVE: {"name": "Drive", "ins": ["in"], "in_t": [0], "outs": ["out"], "out_t": [0],
+		"params": [{"n": "drive", "min": 1, "max": 50, "def": 3},
+				   {"n": "mix", "min": 0, "max": 1, "def": 1}]},
+	T_RINGMOD: {"name": "RingMod", "ins": ["a", "b"], "in_t": [0, 0], "outs": ["out"], "out_t": [0],
+		"params": [{"n": "mix", "min": 0, "max": 1, "def": 1}]},
+	T_SAMPLEHOLD: {"name": "S&H", "ins": [], "in_t": [], "outs": ["out"], "out_t": [1],
+		"params": [{"n": "rate", "min": 0.1, "max": 50, "def": 8}]},
+	T_PLUCK: {"name": "Pluck", "ins": ["pitch", "gate"], "in_t": [1, 1], "outs": ["out"], "out_t": [0],
+		"params": [{"n": "damping", "min": 0, "max": 1, "def": 0.5}]},
+	T_INPUT: {"name": "Input", "ins": [], "in_t": [], "outs": ["out"], "out_t": [1],
+		"params": [{"n": "value", "min": -1, "max": 1, "def": 0},
+				   {"n": "smooth", "min": 0, "max": 1, "def": 0.5}]},
+	T_DRUM: {"name": "Drum", "ins": ["pitch", "gate"], "in_t": [1, 1], "outs": ["out"], "out_t": [0],
+		"params": [{"n": "type", "min": 0, "max": 3, "step": 1, "def": 0},
+				   {"n": "tune", "min": -24, "max": 24, "step": 1, "def": 0},
+				   {"n": "decay", "min": 0.1, "max": 2, "def": 1}]},
+	T_CHORUS: {"name": "Chorus", "ins": ["in"], "in_t": [0], "outs": ["out"], "out_t": [0],
+		"params": [{"n": "rate", "min": 0.05, "max": 8, "def": 1.5},
+				   {"n": "depth", "min": 0, "max": 1, "def": 0.6},
+				   {"n": "mix", "min": 0, "max": 1, "def": 0.4}]},
+	T_PAN: {"name": "Pan", "ins": ["in", "pan"], "in_t": [0, 1], "outs": ["L", "R"], "out_t": [0, 0],
+		"params": [{"n": "pan", "min": -1, "max": 1, "def": 0}]},
 }
 
 const KEYMAP := {
@@ -175,14 +206,16 @@ func _build_ui() -> void:
 	bpm_spin.value_changed.connect(func(v): clock.bpm = v)
 	rack.add_child(bpm_spin)
 
-	# Row 2: module palette + per-synth globals.
+	# Module palette, grouped into one line per category.
+	_palette_row(vbox, "Voice / Osc", [T_VOICES, T_OSC, T_NOISE, T_PLUCK, T_DRUM, T_ADSR, T_LFO, T_SAMPLEHOLD, T_INPUT])
+	_palette_row(vbox, "MIDI FX", [T_KEYBOARD, T_SEQUENCER, T_MIDI_TRANSPOSE, T_MIDI_ARP])
+	_palette_row(vbox, "Audio FX", [T_FILTER, T_VCA, T_MIXER, T_RINGMOD, T_DRIVE, T_CHORUS, T_BITCRUSHER, T_PAN, T_MASTER_IN, T_DELAY, T_REVERB, T_SCOPE, T_MASTER_OUT, T_OUTPUT])
+
+	# Performance test line: master level + spawn/clear + live FPS readout + scope.
 	var bar := HBoxContainer.new()
 	vbox.add_child(bar)
-	var al := Label.new(); al.text = "Add:"; bar.add_child(al)
-	for t in [T_KEYBOARD, T_SEQUENCER, T_MIDI_TRANSPOSE, T_MIDI_ARP, T_VOICES, T_OSC, T_NOISE, T_FILTER, T_ADSR, T_LFO, T_VCA, T_MIXER, T_OUTPUT, T_MASTER_IN, T_DELAY, T_REVERB, T_MASTER_OUT, T_SCOPE]:
-		_btn(bar, CATALOG[t]["name"], _on_add_button.bind(t))
-	bar.add_child(VSeparator.new())
-	var ml := Label.new(); ml.text = "  master"; bar.add_child(ml)
+	var pl := Label.new(); pl.text = "Perf"; pl.custom_minimum_size = Vector2(72, 0); bar.add_child(pl)
+	var ml := Label.new(); ml.text = "master"; bar.add_child(ml)
 	master_slider = HSlider.new()
 	master_slider.min_value = 0.0; master_slider.max_value = 0.6; master_slider.value = base_master
 	master_slider.custom_minimum_size = Vector2(84, 0)
@@ -191,7 +224,6 @@ func _build_ui() -> void:
 		_rescale_gains())
 	bar.add_child(master_slider)
 	bar.add_child(VSeparator.new())
-	var pl := Label.new(); pl.text = "  Perf"; bar.add_child(pl)
 	perf_count = SpinBox.new()
 	perf_count.min_value = 1; perf_count.max_value = 200; perf_count.step = 1; perf_count.value = 50
 	perf_count.custom_minimum_size = Vector2(64, 0)
@@ -232,6 +264,15 @@ func _btn(parent: Control, text: String, cb: Callable) -> Button:
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	return b
+
+# One labelled palette line: a category name + an "add module" button per type.
+func _palette_row(parent: Control, label_text: String, types: Array) -> void:
+	var row := HBoxContainer.new()
+	parent.add_child(row)
+	var l := Label.new(); l.text = label_text; l.custom_minimum_size = Vector2(72, 0)
+	row.add_child(l)
+	for t in types:
+		_btn(row, CATALOG[t]["name"], _on_add_button.bind(t))
 
 func _global_slider(bar: HBoxContainer, label: String, gid: int, lo: float, hi: float) -> HSlider:
 	var l := Label.new(); l.text = "  " + label; bar.add_child(l)
@@ -424,7 +465,8 @@ func _default_patch_data() -> Dictionary:
 			[6, 0, 7, 0], # Filter -> VCA
 			[5, 0, 7, 1], # ADSR -> VCA.cv
 			[7, 0, 8, 0], # VCA -> Output
-			[9, 0, 10, 0], # MasterIn -> Reverb
+			[9, 0, 10, 0], # MasterIn L -> Reverb L
+			[9, 1, 10, 1], # MasterIn R -> Reverb R
 			[10, 0, 12, 0], # Reverb L -> Scope
 			[12, 0, 11, 0], # Scope    -> MasterOut L
 			[10, 1, 11, 1], # Reverb R -> MasterOut R
@@ -808,7 +850,7 @@ func _default_seq() -> Dictionary:
 	var steps := []
 	for i in range(SEQ_STEPS):
 		steps.append({"on": (i % 2 == 0), "note": scale[i % 8]})
-	return {"gate": 0.5, "swing": 0.0, "steps": steps}
+	return {"gate": 0.5, "swing": 0.0, "length": SEQ_STEPS, "steps": steps}
 
 # Custom body for a Sequencer node: bpm/gate/swing + a 16-step grid, wired to
 # the node's own SynthSequencer handle.
@@ -845,17 +887,64 @@ func _build_seq_body(gn: GraphNode, seq: SynthSequencer, sd: Dictionary) -> void
 		chk.toggled.connect(func(on): seq.set_step(idx, on, int(nt.value)); _mark_param_edit())
 		nt.value_changed.connect(func(v): seq.set_step(idx, chk.button_pressed, int(v)); _mark_param_edit())
 	gn.add_child(grid)
-	gn.set_meta("seqctl", {"gate": gate, "swing": sw, "checks": checks, "notes": notes})
+
+	# Euclidean generator + loop length: `pulses` hits spread over `length` steps.
+	var erow := HBoxContainer.new()
+	var euL := Label.new(); euL.text = "Euclid"; erow.add_child(euL)
+	var pulses := SpinBox.new(); pulses.min_value = 0; pulses.max_value = SEQ_STEPS; pulses.value = 4
+	pulses.custom_minimum_size = Vector2(46, 0); erow.add_child(pulses)
+	var slash := Label.new(); slash.text = "/"; erow.add_child(slash)
+	var lenspin := SpinBox.new(); lenspin.min_value = 1; lenspin.max_value = SEQ_STEPS
+	lenspin.value = int(sd.get("length", SEQ_STEPS)); lenspin.custom_minimum_size = Vector2(46, 0)
+	erow.add_child(lenspin)
+	var rotL := Label.new(); rotL.text = "rot"; erow.add_child(rotL)
+	var rot := SpinBox.new(); rot.min_value = 0; rot.max_value = SEQ_STEPS - 1; rot.value = 0
+	rot.custom_minimum_size = Vector2(46, 0); erow.add_child(rot)
+	lenspin.value_changed.connect(func(v): seq.set_length(int(v)); _mark_param_edit())
+	var fillbtn := Button.new(); fillbtn.text = "Fill"
+	fillbtn.pressed.connect(func(): _euclid_fill(checks, seq, int(pulses.value), int(lenspin.value), int(rot.value)))
+	erow.add_child(fillbtn)
+	gn.add_child(erow)
+
+	gn.set_meta("seqctl", {"gate": gate, "swing": sw, "checks": checks, "notes": notes, "length": lenspin})
 
 func _capture_seqctl(c: Dictionary) -> Dictionary:
 	var steps := []
 	for i in range(c["checks"].size()):
 		steps.append({"on": c["checks"][i].button_pressed, "note": int(c["notes"][i].value)})
-	return {"gate": c["gate"].value, "swing": c["swing"].value, "steps": steps}
+	return {"gate": c["gate"].value, "swing": c["swing"].value, "length": int(c["length"].value), "steps": steps}
+
+# Toggle the step checkboxes to a Euclidean rhythm (which updates the engine via
+# the checkbox signals) and set the loop length.
+func _euclid_fill(checks: Array, seq: SynthSequencer, pulses: int, length: int, rotation: int) -> void:
+	var pat := _euclid(pulses, length)
+	for i in range(checks.size()):
+		var on := false
+		if i < length:
+			on = pat[((i - rotation) % length + length) % length]
+		checks[i].button_pressed = on   # fires toggled -> seq.set_step
+	seq.set_length(length)
+	_mark_param_edit()
+
+func _euclid(pulses: int, steps: int) -> Array:
+	var pat := []
+	pat.resize(steps)
+	pat.fill(false)
+	if steps <= 0 or pulses <= 0:
+		return pat
+	pulses = min(pulses, steps)
+	var bucket := 0
+	for i in steps:
+		bucket += pulses
+		if bucket >= steps:
+			bucket -= steps
+			pat[i] = true
+	return pat
 
 func _push_node_seq(seq: SynthSequencer, sd: Dictionary) -> void:
 	seq.set_gate(sd["gate"])
 	seq.set_swing(sd.get("swing", 0.0))
+	seq.set_length(int(sd.get("length", sd["steps"].size())))
 	for i in range(sd["steps"].size()):
 		seq.set_step(i, bool(sd["steps"][i]["on"]), int(sd["steps"][i]["note"]))
 

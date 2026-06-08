@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SynthBitcrusher" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>Bit-depth + sample-rate reduction (lo-fi/retro).</brief_description>
+	<description>A bitcrusher: quantizes amplitude to [member bits] levels and holds samples for [member downsample] frames. The classic 8-bit / glitch / retro effect. Returned by [method SynthEngine.add_bitcrusher].</description>
+	<tutorials></tutorials>
+	<members>
+		<member name="bits" type="float" setter="set_bits" getter="get_bits" default="8.0">Bit depth (1..16). Lower = crunchier.</member>
+		<member name="downsample" type="float" setter="set_downsample" getter="get_downsample" default="4.0">Sample-rate reduction factor. Higher = more aliased / lo-fi.</member>
+		<member name="mix" type="float" setter="set_mix" getter="get_mix" default="1.0">Dry/wet mix (0 dry .. 1 wet).</member>
+	</members>
+</class>

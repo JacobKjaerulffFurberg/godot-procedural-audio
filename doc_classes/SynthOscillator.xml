@@ -4,8 +4,10 @@
 	<description>Typed handle for an oscillator module. Returned by [method SynthEngine.add_oscillator].</description>
 	<tutorials></tutorials>
 	<members>
-		<member name="waveform" type="int" setter="set_waveform" getter="get_waveform" default="1">Waveform: 0 sine, 1 saw, 2 square.</member>
+		<member name="waveform" type="int" setter="set_waveform" getter="get_waveform" default="1">Waveform: 0 sine, 1 saw, 2 square, 3 pulse.</member>
 		<member name="tune" type="float" setter="set_tune" getter="get_tune" default="0.0">Pitch offset in semitones.</member>
 		<member name="fm_amount" type="float" setter="set_fm_amount" getter="get_fm_amount" default="0.0">Linear FM depth (Hz) applied from the [code]fm[/code] input.</member>
+		<member name="pulse_width" type="float" setter="set_pulse_width" getter="get_pulse_width" default="0.5">Pulse width 0..1, used by waveform 3 (pulse). Modulate it for classic PWM movement.</member>
+		<member name="detune" type="float" setter="set_detune" getter="get_detune" default="0.0">0 = a single oscillator. Above 0 stacks 7 detuned copies into a fat supersaw (CPU only used when &gt; 0).</member>
 	</members>
 </class>

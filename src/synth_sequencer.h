@@ -25,6 +25,14 @@ public:
 
 	// Configure one step: active flag and MIDI note.
 	void set_step(int index, bool on, int note);
+
+	// Loop length in steps (1..32).
+	void set_length(int steps);
+
+	// Fill the pattern with a Euclidean rhythm: [param pulses] hits spread as
+	// evenly as possible over [param steps] steps, shifted by [param rotation],
+	// all playing [param note]. Sets the loop length to [param steps] too.
+	void fill_euclid(int pulses, int steps, int rotation, int note);
 };
 
 } // namespace godot

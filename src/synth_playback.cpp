@@ -44,9 +44,9 @@ void SynthPlayback::_start(double p_from_pos) {
 	for (VoiceGraph *g : graphs) {
 		delete g;
 	}
-	graphs.assign(NUM_VOICES, nullptr);
-	slots.assign(NUM_VOICES, Slot());
-	for (int i = 0; i < NUM_VOICES; ++i) {
+	graphs.assign(num_voices, nullptr);
+	slots.assign(num_voices, Slot());
+	for (int i = 0; i < num_voices; ++i) {
 		graphs[i] = new VoiceGraph();
 		graphs[i]->build(patch, sample_rate, MAX_BLOCK);
 	}
@@ -55,7 +55,8 @@ void SynthPlayback::_start(double p_from_pos) {
 	master_graph = new VoiceGraph();
 	master_graph->build(master_patch, sample_rate, MAX_BLOCK);
 
-	mix_buf.assign(MAX_BLOCK, 0.0f);
+	mix_l.assign(MAX_BLOCK, 0.0f);
+	mix_r.assign(MAX_BLOCK, 0.0f);
 
 	recompute_routing();
 	position = p_from_pos;
@@ -75,14 +76,35 @@ double SynthPlayback::_get_playback_position() const {
 }
 
 void SynthPlayback::rebuild_all() {
-	for (int i = 0; i < NUM_VOICES; ++i) {
+	for (int i = 0; i < num_voices; ++i) {
 		graphs[i]->build(patch, sample_rate, MAX_BLOCK);
 		slots[i].active = false; // structural change: drop held voices
 	}
 }
 
+void SynthPlayback::set_voices(int n) {
+	if (n < 1) {
+		n = 1;
+	} else if (n > 32) {
+		n = 32;
+	}
+	if (n == num_voices) {
+		return;
+	}
+	for (VoiceGraph *g : graphs) {
+		delete g;
+	}
+	graphs.assign(n, nullptr);
+	slots.assign(n, Slot());
+	num_voices = n;
+	for (int i = 0; i < n; ++i) {
+		graphs[i] = new VoiceGraph();
+		graphs[i]->build(patch, sample_rate, MAX_BLOCK);
+	}
+}
+
 void SynthPlayback::relink_all() {
-	for (int i = 0; i < NUM_VOICES; ++i) {
+	for (int i = 0; i < num_voices; ++i) {
 		graphs[i]->relink(patch);
 	}
 }
@@ -201,7 +223,7 @@ void SynthPlayback::recompute_routing() {
 
 void SynthPlayback::note_on(int midi, float velocity) {
 	int idx = -1;
-	for (int i = 0; i < NUM_VOICES; ++i) {
+	for (int i = 0; i < num_voices; ++i) {
 		if (!slots[i].active) {
 			idx = i;
 			break;
@@ -209,7 +231,7 @@ void SynthPlayback::note_on(int midi, float velocity) {
 	}
 	if (idx < 0) {
 		uint64_t best = UINT64_MAX;
-		for (int i = 0; i < NUM_VOICES; ++i) {
+		for (int i = 0; i < num_voices; ++i) {
 			if (slots[i].start < best) {
 				best = slots[i].start;
 				idx = i;
@@ -228,7 +250,7 @@ void SynthPlayback::note_on(int midi, float velocity) {
 }
 
 void SynthPlayback::note_off(int midi) {
-	for (int i = 0; i < NUM_VOICES; ++i) {
+	for (int i = 0; i < num_voices; ++i) {
 		if (slots[i].active && slots[i].gate > 0.5f && slots[i].midi == midi) {
 			slots[i].gate = 0.0f;
 		}
@@ -244,7 +266,9 @@ void SynthPlayback::drain_commands() {
 		switch (cmd.type) {
 			case Command::ADD_MODULE: {
 				const int type = static_cast<int>(cmd.b);
-				if (is_master_type(type)) {
+				// cmd.c != 0 forces a dual-domain insert (drive/bitcrush/ring/
+				// chorus) into the master graph instead of the per-voice graph.
+				if (is_master_type(type) || cmd.c != 0) {
 					master_patch.add_module(cmd.a, type);
 					need_master_rebuild = true;
 				} else {
@@ -389,6 +413,21 @@ void SynthPlayback::drain_commands() {
 			} break;
 			case Command::SEQ_ENABLE:
 				master_enabled = cmd.value > 0.5f; // "armed" master gate
+				break;
+			case Command::SEQ_COUNT: {
+				auto it = seqs.find(cmd.a);
+				if (it != seqs.end()) {
+					int cnt = static_cast<int>(cmd.b);
+					if (cnt < 1) {
+						cnt = 1;
+					} else if (cnt > Sequencer::MAX_STEPS) {
+						cnt = Sequencer::MAX_STEPS;
+					}
+					it->second.count = cnt;
+				}
+			} break;
+			case Command::SET_VOICES:
+				set_voices(static_cast<int>(cmd.a));
 				break;
 			default:
 				break;
@@ -594,10 +633,11 @@ int32_t SynthPlayback::_mix(AudioFrame *p_buffer, float p_rate_scale, int32_t p_
 		}
 
 		for (int i = 0; i < n; ++i) {
-			mix_buf[i] = 0.0f;
+			mix_l[i] = 0.0f;
+			mix_r[i] = 0.0f;
 		}
 
-		for (int vi = 0; vi < NUM_VOICES; ++vi) {
+		for (int vi = 0; vi < num_voices; ++vi) {
 			Slot &s = slots[vi];
 			if (!s.active) {
 				continue;
@@ -609,12 +649,18 @@ int32_t SynthPlayback::_mix(AudioFrame *p_buffer, float p_rate_scale, int32_t p_
 			ctx.velocity = s.vel;
 			graphs[vi]->process(n, ctx);
 
-			const float *out = graphs[vi]->output();
+			// Voices are stereo: output() = left, output_r() = right (or null =
+			// mono, mirror left to right). Sum into the stereo voice mix.
+			const float *outL = graphs[vi]->output();
+			const float *outR = graphs[vi]->output_r();
 			float peak = 0.0f;
-			if (out) {
+			if (outL) {
 				for (int i = 0; i < n; ++i) {
-					mix_buf[i] += out[i];
-					const float a = out[i] < 0.0f ? -out[i] : out[i];
+					const float l = outL[i];
+					const float r = outR ? outR[i] : l;
+					mix_l[i] += l;
+					mix_r[i] += r;
+					const float a = l < 0.0f ? -l : l;
 					if (a > peak) {
 						peak = a;
 					}
@@ -632,10 +678,11 @@ int32_t SynthPlayback::_mix(AudioFrame *p_buffer, float p_rate_scale, int32_t p_
 			}
 		}
 
-		// Master FX section: run the master graph once on the summed mix.
+		// Master FX section: run the master graph once on the summed stereo mix.
 		VoiceContext mctx;
 		mctx.sr = sample_rate;
-		mctx.master_in = mix_buf.data();
+		mctx.master_in = mix_l.data();
+		mctx.master_in_r = mix_r.data();
 		if (state) {
 			mctx.scope = &state->scope;
 		}
@@ -644,8 +691,8 @@ int32_t SynthPlayback::_mix(AudioFrame *p_buffer, float p_rate_scale, int32_t p_
 		// patch (or no MasterOut at all) falls back to the dry mix on both sides.
 		const float *moL = master_graph->output();
 		const float *moR = master_graph->output_r();
-		const float *bufL = moL ? moL : mix_buf.data();
-		const float *bufR = moR ? moR : bufL;
+		const float *bufL = moL ? moL : mix_l.data();
+		const float *bufR = moR ? moR : (moL ? bufL : mix_r.data());
 
 		const float target_gain = globals[G_MASTER_GAIN];
 		for (int i = 0; i < n; ++i) {

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SynthDrive" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>Overdrive / waveshaper.</brief_description>
+	<description>A [code]tanh[/code] waveshaper for warmth, grit, and fuzz. Returned by [method SynthEngine.add_drive].</description>
+	<tutorials></tutorials>
+	<members>
+		<member name="drive" type="float" setter="set_drive" getter="get_drive" default="3.0">Overdrive amount (1 = clean, higher = more saturation).</member>
+		<member name="mix" type="float" setter="set_mix" getter="get_mix" default="1.0">Dry/wet mix (0 dry .. 1 wet).</member>
+	</members>
+</class>

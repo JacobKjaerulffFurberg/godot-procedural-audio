@@ -42,8 +42,25 @@ enum ModuleType {
 	MOD_REVERB = 16,     // in: audio ; out: audio (room, damp, mix)
 	MOD_MASTER_OUT = 17, // in: audio = the final output
 	MOD_SCOPE = 18,      // in: audio ; out: audio (passthrough) ; captures for display
-	MOD_TYPE_COUNT = 19
+	// Voice-domain inserts / sources / modulators added 2026-06.
+	MOD_BITCRUSHER = 19, // in: audio ; out: audio (bits, downsample, mix)
+	MOD_DRIVE = 20,      // in: audio ; out: audio (drive, mix) — tanh waveshaper
+	MOD_RINGMOD = 21,    // in: a, b ; out: audio (mix) — a * b
+	MOD_SAMPLEHOLD = 22, // out: cv(-1..1) — stepped random at [rate] Hz
+	MOD_PLUCK = 23,      // in: pitch, gate ; out: audio — Karplus-Strong string
+	MOD_INPUT = 24,      // out: cv — a smoothed value driven from gameplay script
+	MOD_DRUM = 25,       // in: pitch, gate ; out: audio — synthesized percussion
+	MOD_CHORUS = 26,     // in: audio ; out: audio — modulated delay (chorus/flanger)
+	MOD_PAN = 27,        // in: audio, pan ; out: L, R — equal-power stereo placement
+	MOD_TYPE_COUNT = 28
 };
+
+// Insert FX that may live in EITHER the per-voice graph or the master graph
+// (the engine routes by an explicit flag when added). is_master_type() stays the
+// fixed master-only set; these are the "dual-domain" ones.
+inline bool is_dual_domain_type(int t) {
+	return t == MOD_BITCRUSHER || t == MOD_DRIVE || t == MOD_RINGMOD || t == MOD_CHORUS;
+}
 
 // Global (post-mix) parameter ids. MUST stay in sync with patcher.gd.
 enum GlobalId {
@@ -65,8 +82,9 @@ static const int MAX_PARAMS = 8;
 // SynthModule handle API so scripts use names instead of indices. Returns the
 // count and sets [param names].
 inline int module_param_names(int type, const char *const *&names) {
-	static const char *osc[] = { "wave", "tune", "fm_amt" };
-	static const char *filter[] = { "cutoff", "res", "mod_oct" };
+	static const char *osc[] = { "wave", "tune", "fm_amt", "pw", "detune" };
+	static const char *noise[] = { "color" };
+	static const char *filter[] = { "cutoff", "res", "mod_oct", "mode" };
 	static const char *adsr[] = { "delay", "attack", "hold", "decay", "sustain", "release" };
 	static const char *lfo[] = { "rate", "wave" };
 	static const char *vca[] = { "gain" };
@@ -75,17 +93,36 @@ inline int module_param_names(int type, const char *const *&names) {
 	static const char *arp[] = { "division", "mode", "octaves", "gate" };
 	static const char *delay[] = { "time", "feedback", "mix" };
 	static const char *reverb[] = { "room", "damp", "mix" };
+	static const char *bitcrusher[] = { "bits", "downsample", "mix" };
+	static const char *drive[] = { "drive", "mix" };
+	static const char *ringmod[] = { "mix" };
+	static const char *samplehold[] = { "rate" };
+	static const char *pluck[] = { "damping" };
+	static const char *input[] = { "value", "smooth" };
+	static const char *drum[] = { "type", "tune", "decay" };
+	static const char *chorus[] = { "rate", "depth", "mix" };
+	static const char *pan[] = { "pan" };
 	switch (type) {
 		case MOD_MIDI_ARP: names = arp; return 4;
 		case MOD_DELAY: names = delay; return 3;
 		case MOD_REVERB: names = reverb; return 3;
-		case MOD_OSC: names = osc; return 3;
-		case MOD_FILTER: names = filter; return 3;
+		case MOD_OSC: names = osc; return 5;
+		case MOD_NOISE: names = noise; return 1;
+		case MOD_FILTER: names = filter; return 4;
 		case MOD_ADSR: names = adsr; return 6;
 		case MOD_LFO: names = lfo; return 2;
 		case MOD_VCA: names = vca; return 1;
 		case MOD_MIXER: names = mixer; return 4;
 		case MOD_MIDI_TRANSPOSE: names = transpose; return 1;
+		case MOD_BITCRUSHER: names = bitcrusher; return 3;
+		case MOD_DRIVE: names = drive; return 2;
+		case MOD_RINGMOD: names = ringmod; return 1;
+		case MOD_SAMPLEHOLD: names = samplehold; return 1;
+		case MOD_PLUCK: names = pluck; return 1;
+		case MOD_INPUT: names = input; return 2;
+		case MOD_DRUM: names = drum; return 3;
+		case MOD_CHORUS: names = chorus; return 3;
+		case MOD_PAN: names = pan; return 1;
 		default: names = nullptr; return 0;
 	}
 }
@@ -106,6 +143,9 @@ inline int module_port_names(int type, bool is_input, const char *const *&names)
 	static const char *vca_in[] = { "in", "cv" };
 	static const char *mix_in[] = { "a", "b", "c", "d" };
 	static const char *in1[] = { "in" };
+	static const char *ab_in[] = { "a", "b" };
+	static const char *pluck_in[] = { "pitch", "gate" };
+	static const char *pan_in[] = { "in", "pan" };
 	if (is_input) {
 		switch (type) {
 			case MOD_OSC: names = osc_in; return 2;
@@ -113,14 +153,21 @@ inline int module_port_names(int type, bool is_input, const char *const *&names)
 			case MOD_ADSR: names = gate_in; return 1;
 			case MOD_VCA: names = vca_in; return 2;
 			case MOD_MIXER: names = mix_in; return 4;
-			case MOD_OUTPUT: names = in1; return 1;
+			case MOD_OUTPUT: names = stereo; return 2; // L, R
 			case MOD_VOICES: names = midi; return 1;
 			case MOD_MIDI_TRANSPOSE: names = midi; return 1;
 			case MOD_MIDI_ARP: names = midi; return 1;
-			case MOD_DELAY: names = in1; return 1;
-			case MOD_REVERB: names = in1; return 1;
+			case MOD_DELAY: names = stereo; return 2;
+			case MOD_REVERB: names = stereo; return 2;
 			case MOD_MASTER_OUT: names = stereo; return 2;
 			case MOD_SCOPE: names = in1; return 1;
+			case MOD_BITCRUSHER: names = in1; return 1;
+			case MOD_DRIVE: names = in1; return 1;
+			case MOD_RINGMOD: names = ab_in; return 2;
+			case MOD_PLUCK: names = pluck_in; return 2;
+			case MOD_DRUM: names = pluck_in; return 2;
+			case MOD_CHORUS: names = in1; return 1;
+			case MOD_PAN: names = pan_in; return 2;
 			default: names = nullptr; return 0;
 		}
 	}
@@ -138,10 +185,19 @@ inline int module_port_names(int type, bool is_input, const char *const *&names)
 		case MOD_SEQUENCER: names = midi; return 1;
 		case MOD_MIDI_TRANSPOSE: names = midi; return 1;
 		case MOD_MIDI_ARP: names = midi; return 1;
-		case MOD_MASTER_IN: names = audio; return 1;
+		case MOD_MASTER_IN: names = stereo; return 2;
 		case MOD_DELAY: names = stereo; return 2;
 		case MOD_REVERB: names = stereo; return 2;
 		case MOD_SCOPE: names = audio; return 1;
+		case MOD_BITCRUSHER: names = audio; return 1;
+		case MOD_DRIVE: names = audio; return 1;
+		case MOD_RINGMOD: names = audio; return 1;
+		case MOD_SAMPLEHOLD: names = audio; return 1;
+		case MOD_PLUCK: names = audio; return 1;
+		case MOD_INPUT: names = audio; return 1;
+		case MOD_DRUM: names = audio; return 1;
+		case MOD_CHORUS: names = audio; return 1;
+		case MOD_PAN: names = stereo; return 2;
 		default: names = nullptr; return 0;
 	}
 }
@@ -152,8 +208,9 @@ struct VoiceContext {
 	float pitch_hz = 440.0f;
 	float gate = 0.0f;
 	float velocity = 1.0f;
-	const float *master_in = nullptr; // summed voice mix (master graph only)
-	ScopeRing *scope = nullptr;       // set on the master graph so a Scope can capture
+	const float *master_in = nullptr;   // summed voice mix, left  (master graph only)
+	const float *master_in_r = nullptr; // summed voice mix, right (master graph only)
+	ScopeRing *scope = nullptr;         // set on the master graph so a Scope can capture
 };
 
 // Base class for every node in the patch graph. The graph owns the input

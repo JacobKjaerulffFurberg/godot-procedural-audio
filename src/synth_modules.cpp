@@ -8,12 +8,19 @@ void SynthOscillator::_bind_methods() {
 	SYNTH_BIND_INT(SynthOscillator, waveform);
 	SYNTH_BIND_FLOAT(SynthOscillator, tune);
 	SYNTH_BIND_FLOAT(SynthOscillator, fm_amount);
+	SYNTH_BIND_FLOAT(SynthOscillator, pulse_width);
+	SYNTH_BIND_FLOAT(SynthOscillator, detune);
 }
 
 void SynthFilter::_bind_methods() {
 	SYNTH_BIND_FLOAT(SynthFilter, cutoff);
 	SYNTH_BIND_FLOAT(SynthFilter, resonance);
 	SYNTH_BIND_FLOAT(SynthFilter, mod_octaves);
+	SYNTH_BIND_INT(SynthFilter, mode);
+}
+
+void SynthNoise::_bind_methods() {
+	SYNTH_BIND_INT(SynthNoise, color);
 }
 
 void SynthADSR::_bind_methods() {
@@ -62,4 +69,48 @@ void SynthArpeggiator::_bind_methods() {
 	SYNTH_BIND_INT(SynthArpeggiator, mode);
 	SYNTH_BIND_INT(SynthArpeggiator, octaves);
 	SYNTH_BIND_FLOAT(SynthArpeggiator, gate);
+}
+
+void SynthBitcrusher::_bind_methods() {
+	SYNTH_BIND_FLOAT(SynthBitcrusher, bits);
+	SYNTH_BIND_FLOAT(SynthBitcrusher, downsample);
+	SYNTH_BIND_FLOAT(SynthBitcrusher, mix);
+}
+
+void SynthDrive::_bind_methods() {
+	SYNTH_BIND_FLOAT(SynthDrive, drive);
+	SYNTH_BIND_FLOAT(SynthDrive, mix);
+}
+
+void SynthRingMod::_bind_methods() {
+	SYNTH_BIND_FLOAT(SynthRingMod, mix);
+}
+
+void SynthSampleHold::_bind_methods() {
+	SYNTH_BIND_FLOAT(SynthSampleHold, rate);
+}
+
+void SynthPluck::_bind_methods() {
+	SYNTH_BIND_FLOAT(SynthPluck, damping);
+}
+
+void SynthInput::_bind_methods() {
+	SYNTH_BIND_FLOAT(SynthInput, value);
+	SYNTH_BIND_FLOAT(SynthInput, smooth);
+}
+
+void SynthDrum::_bind_methods() {
+	SYNTH_BIND_INT(SynthDrum, type);
+	SYNTH_BIND_FLOAT(SynthDrum, tune);
+	SYNTH_BIND_FLOAT(SynthDrum, decay);
+}
+
+void SynthChorus::_bind_methods() {
+	SYNTH_BIND_FLOAT(SynthChorus, rate);
+	SYNTH_BIND_FLOAT(SynthChorus, depth);
+	SYNTH_BIND_FLOAT(SynthChorus, mix);
+}
+
+void SynthPan::_bind_methods() {
+	SYNTH_BIND_FLOAT(SynthPan, pan);
 }

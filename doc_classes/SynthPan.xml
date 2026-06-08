@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SynthPan" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>Equal-power stereo panner.</brief_description>
+	<description>Places a (mono) signal in the stereo field. Inputs: audio (port 0) and a pan CV (port 1, added to the [member pan] property). Outputs: left (port 0) and right (port 1) — wire them into the L/R inputs of an Output (per-voice) or Master Out. Returned by [method SynthEngine.add_pan].</description>
+	<tutorials></tutorials>
+	<members>
+		<member name="pan" type="float" setter="set_pan" getter="get_pan" default="0.0">-1 hard left, 0 center, +1 hard right.</member>
+	</members>
+</class>

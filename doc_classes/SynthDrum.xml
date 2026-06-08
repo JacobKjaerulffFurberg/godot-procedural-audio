@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SynthDrum" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>Synthesized percussion voice.</brief_description>
+	<description>A self-contained drum voice triggered by its gate input. Inputs: pitch (port 0) and gate (port 1) — wire a Voices module in. Returned by [method SynthEngine.add_drum].</description>
+	<tutorials></tutorials>
+	<members>
+		<member name="type" type="int" setter="set_type" getter="get_type" default="0">0 kick, 1 snare, 2 hat, 3 tom.</member>
+		<member name="tune" type="float" setter="set_tune" getter="get_tune" default="0.0">Pitch offset in semitones.</member>
+		<member name="decay" type="float" setter="set_decay" getter="get_decay" default="1.0">Length scale (higher = longer tail).</member>
+	</members>
+</class>

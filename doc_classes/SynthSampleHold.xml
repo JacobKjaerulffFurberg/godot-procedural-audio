@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SynthSampleHold" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>Sample &amp; hold — stepped random CV.</brief_description>
+	<description>Latches a new random value [member rate] times per second and holds it, producing stepped random control voltage in [code][-1, 1][/code]. Patch its output into a filter cutoff, pitch, or any CV input for the classic "computer / alien / quirky" wobble. Returned by [method SynthEngine.add_samplehold].</description>
+	<tutorials></tutorials>
+	<members>
+		<member name="rate" type="float" setter="set_rate" getter="get_rate" default="8.0">How often (Hz) a new random value is latched.</member>
+	</members>
+</class>

@@ -42,6 +42,8 @@ struct Command {
 		SEQ_SWING,
 		SEQ_STEP,
 		SEQ_ENABLE,
+		SET_VOICES, // a = voice count (1..32)
+		SEQ_COUNT,  // a = seq_module_id, b = step count (loop length)
 	};
 
 	Type type = NONE;

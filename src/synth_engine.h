@@ -41,7 +41,7 @@ public:
 	// hand-picked numbers. Pass an explicit id only when you need a stable one
 	// (e.g. to match a saved patch).
 	Ref<SynthOscillator> add_oscillator(int id = -1);
-	Ref<SynthModule> add_noise(int id = -1);
+	Ref<SynthNoise> add_noise(int id = -1);
 	Ref<SynthFilter> add_filter(int id = -1);
 	Ref<SynthADSR> add_adsr(int id = -1);
 	Ref<SynthLFO> add_lfo(int id = -1);
@@ -51,6 +51,17 @@ public:
 	Ref<SynthArpeggiator> add_arpeggiator(int id = -1);
 	Ref<SynthDelay> add_delay(int id = -1);
 	Ref<SynthReverb> add_reverb(int id = -1);
+	// Insert FX with a [code]master[/code] flag: false = per-voice (shape one
+	// sound), true = on the master bus (one instance over the whole mix).
+	Ref<SynthBitcrusher> add_bitcrusher(int id = -1, bool master = false);
+	Ref<SynthDrive> add_drive(int id = -1, bool master = false);
+	Ref<SynthRingMod> add_ringmod(int id = -1, bool master = false);
+	Ref<SynthChorus> add_chorus(int id = -1, bool master = false);
+	Ref<SynthSampleHold> add_samplehold(int id = -1);
+	Ref<SynthPluck> add_pluck(int id = -1);
+	Ref<SynthInput> add_input(int id = -1);
+	Ref<SynthDrum> add_drum(int id = -1);
+	Ref<SynthPan> add_pan(int id = -1);
 	Ref<SynthModule> add_master_in(int id = -1);
 	Ref<SynthModule> add_master_out(int id = -1);
 	Ref<SynthModule> add_scope(int id = -1);
@@ -68,6 +79,9 @@ public:
 	void note_on(int midi, float velocity);
 	void note_off(int midi);
 	void set_global(int id, float value);
+
+	// Set polyphony (1 = monophonic .. 32). Takes effect on the next audio block.
+	void set_voice_count(int count);
 
 	// Global sequencer transport + master mute. Per-sequencer settings (bpm,
 	// gate, swing, steps) live on the SynthSequencer handle from add_module().

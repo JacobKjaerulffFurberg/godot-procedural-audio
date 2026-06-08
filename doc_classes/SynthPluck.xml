@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SynthPluck" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>Karplus-Strong plucked string.</brief_description>
+	<description>A cheap physical-model string, re-excited on each gate. Great for plucks, mallets, kalimba, and percussive hits. Inputs: pitch (port 0) and gate (port 1) — wire a Voices module's pitch and gate into it. Returned by [method SynthEngine.add_pluck].</description>
+	<tutorials></tutorials>
+	<members>
+		<member name="damping" type="float" setter="set_damping" getter="get_damping" default="0.5">0 = long, bright sustain; 1 = short, dull.</member>
+	</members>
+</class>

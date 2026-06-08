@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SynthRingMod" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>Ring modulator (multiplies two inputs).</brief_description>
+	<description>Multiplies input [code]a[/code] by input [code]b[/code] for metallic, robotic, and sci-fi timbres. Patch a carrier oscillator into input b. If b is unconnected the signal passes through. Returned by [method SynthEngine.add_ringmod].</description>
+	<tutorials></tutorials>
+	<members>
+		<member name="mix" type="float" setter="set_mix" getter="get_mix" default="1.0">Dry (input a) .. wet (a * b).</member>
+	</members>
+</class>

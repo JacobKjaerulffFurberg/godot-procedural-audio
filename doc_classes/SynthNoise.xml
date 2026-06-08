@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SynthNoise" inherits="SynthModule" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<brief_description>Noise source handle.</brief_description>
+	<description>A noise generator. Returned by [method SynthEngine.add_noise]. White noise is bright (hiss/static); pink and brown are progressively darker (wind, rumble, ocean).</description>
+	<tutorials></tutorials>
+	<members>
+		<member name="color" type="int" setter="set_color" getter="get_color" default="0">0 white, 1 pink (-3 dB/oct), 2 brown (-6 dB/oct).</member>
+	</members>
+</class>
